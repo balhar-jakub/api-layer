@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#4400 — Infinispan HA configuration</title>
+<style>
+  :root {
+    --broadcom-red: #E4002B; --broadcom-dark: #00205B; --broadcom-dark2: #001740;
+    --teal: #00A3AD; --teal-soft: #E6F7F8; --red-soft: #FDEDEF;
+    --ink: #1a1a2e; --paper: #f7f8fa; --card: #ffffff; --line: #e3e6ea;
+    --ok: #0f7b3d; --ok-bg: #E9F6EF; --no: #b3261e; --no-bg: #FDEDEF;
+    --warn: #8a6d00; --warn-bg: #FFF8E1;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.55; }
+  .hero { background: linear-gradient(135deg, var(--broadcom-dark) 0%, var(--broadcom-dark2) 60%, #000d24 100%); color: #fff; padding: 44px 6vw 36px; }
+  .hero .kicker { color: var(--teal); font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; font-size: 12px; }
+  .hero h1 { font-size: 33px; font-weight: 800; margin: 10px 0 6px; }
+  .hero h1 .accent { color: var(--broadcom-red); }
+  .hero p.sub { color: #b8c4d6; font-size: 15px; max-width: 920px; }
+  .hero .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .hero .meta div { font-size: 12.5px; color: #93a4bd; }
+  .hero .meta b { display: block; color: #fff; font-size: 13.5px; font-weight: 600; }
+  .redbar { height: 4px; background: linear-gradient(90deg, var(--broadcom-red) 0%, var(--broadcom-red) 55%, var(--teal) 55%, var(--teal) 100%); }
+  main { max-width: 1120px; margin: 0 auto; padding: 30px 4vw 60px; }
+  section { margin-bottom: 40px; }
+  h2 { font-size: 21px; color: var(--broadcom-dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 3px solid var(--broadcom-red); display: inline-block; }
+  p { margin-bottom: 10px; font-size: 14.5px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #eef1f5; padding: 1px 5px; border-radius: 4px; color: var(--broadcom-dark); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 34px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .kpi .n { font-size: 26px; font-weight: 800; color: var(--broadcom-dark); }
+  .kpi .n.red { color: var(--broadcom-red); } .kpi .n.teal { color: #00868e; }
+  .kpi .l { font-size: 12px; color: #5b6b82; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .compare .panel { background: #0d1526; color: #dbe4f0; border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.65; overflow-x: auto; white-space: pre; }
+  .panel .title { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 4px; white-space: normal; }
+  .panel .title.red { color: #ff8095; } .panel .title.teal { color: #6fe3dc; }
+  .panel .add { background: rgba(0, 163, 173, 0.22); border-left: 3px solid var(--teal); padding-left: 6px; display: inline-block; width: 100%; color: #a6f2ee; }
+  .panel .del { background: rgba(228, 0, 43, 0.22); border-left: 3px solid var(--broadcom-red); padding-left: 6px; display: inline-block; width: 100%; color: #ffb3c0; }
+  .panel .dim { color: #7d8ba3; }
+  .panel .mdel { background: rgba(228, 0, 43, 0.30); color: #ffb3c0; border-radius: 3px; padding: 0 3px; }
+  .panel .madd { background: rgba(0, 163, 173, 0.30); color: #a6f2ee; border-radius: 3px; padding: 0 3px; }
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .step { flex: 1 1 150px; border-radius: 8px; padding: 11px 12px; font-size: 12.3px; border: 1.5px solid var(--line); background: var(--card); }
+  .step b { display: block; font-size: 12.8px; margin-bottom: 3px; color: var(--broadcom-dark); }
+  .step .where { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: #6a7a91; word-break: break-word; }
+  .step.new { border-color: var(--broadcom-red); background: var(--red-soft); }
+  .step.new b { color: var(--broadcom-red); }
+  .step.wire { border-color: var(--teal); background: var(--teal-soft); }
+  .step.gateway { border-color: var(--broadcom-dark); }
+  .arrow { align-self: center; color: #9aa7b8; font-size: 17px; font-weight: 700; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--broadcom-red); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 8px; overflow: hidden; }
+  th { background: var(--broadcom-dark); color: #fff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 12px; }
+  td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.no { background: var(--no-bg); color: var(--no); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--teal-soft); color: #00686e; }
+  .note { font-size: 12.5px; color: #4a5a72; margin-top: 10px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.red { border-left: 5px solid var(--broadcom-red); }
+  .card.teal { border-left: 5px solid var(--teal); }
+  .card.warn { border-left: 5px solid #e0b400; }
+  .card h4 { font-size: 13.5px; color: var(--broadcom-dark); margin-bottom: 5px; }
+  .card p { font-size: 13px; color: #33475f; margin-bottom: 4px; }
+  .topo { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .node { border-radius: 10px; padding: 12px 14px; border: 1.5px solid var(--teal); background: var(--teal-soft); font-size: 12.5px; }
+  .node.off { border: 1.5px dashed #b9c2cf; background: #f1f3f6; color: #6a7a91; }
+  .node b { display: block; color: var(--broadcom-dark); font-size: 13px; }
+  .node .m { font-family: var(--mono); font-size: 11px; }
+  .footnote { font-size: 12px; color: #66738a; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 24px; }
+  @media (max-width: 820px) { .compare, .cards, .topo, .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="kicker">Zowe / api-layer · Issue #4400 · High Availability</div>
+  <h1>Infinispan HA: <span class="accent">haInstances</span> is the only input</h1>
+  <p class="sub">Operators no longer need to list JGroups peers by hand: the bind host and the peer list are already derived from <code>haInstances</code>. One case is still missing: an HA instance that doesn't run API ML still becomes a peer, and the cluster health stays DOWN.</p>
+  <div class="meta">
+    <div><b>Issue</b>zowe/api-layer #4400 (open, Priority: Medium)</div>
+    <div><b>Tests</b>Draft PR #5165 · hermes/gh4400-tests</div>
+    <div><b>Already merged</b>#4731 derive initialHosts · #5045 standalone</div>
+    <div><b>Runs in</b>infinispan-jgroup-stability-test.yml · real start.sh</div>
+  </div>
+</div>
+<div class="redbar"></div>
+
+<main>
+
+<div class="kpis">
+  <div class="kpi"><div class="n">2 → 0</div><div class="l">per-node JGroups settings an operator must write (host, initialHosts)</div></div>
+  <div class="kpi"><div class="n teal">3 / 4</div><div class="l">scenarios green on <code>v3.x.x</code> today</div></div>
+  <div class="kpi"><div class="n red">1</div><div class="l">gap: disabled HA instance still listed as peer → health DOWN</div></div>
+  <div class="kpi"><div class="n">4 / 4</div><div class="l">green with a throwaway ~6-line patch (not in the PR)</div></div>
+</div>
+
+<section>
+  <h2>1 · The change in one picture</h2>
+  <p>What an operator writes in <code>zowe.yaml</code> when the issue was opened, compared with what is enough on <code>v3.x.x</code> today.</p>
+  <div class="compare">
+    <div class="panel"><div class="title red">When the issue was opened (per node)</div><span class="dim">haInstances:</span>
+<span class="dim">  lpar1: { hostname: sys1.example.com }</span>
+<span class="dim">  lpar2: { hostname: sys2.example.com }</span>
+components:
+  caching-service:
+    storage:
+      infinispan:
+<span class="del">        jgroups:</span>
+<span class="del">          host: sys1.example.com   # differs per node</span>
+<span class="del">        initialHosts: "sys1.example.com[7600],</span>
+<span class="del">                       sys2.example.com[7600]"</span>
+<span class="dim">        # add/remove a node → edit every node</span></div>
+    <div class="panel"><div class="title teal">Now — haInstances only</div>haInstances:
+  lpar1: { hostname: sys1.example.com }
+  lpar2: { hostname: sys2.example.com }
+<span class="add">  lpar3: { hostname: sys3.example.com,</span>
+<span class="add">           components: { apiml: { enabled: false } } }</span>
+
+<span class="dim"># derived on lpar1:</span>
+<span class="dim">#   jgroups.bind.address = sys1.example.com</span>
+<span class="dim">#   initial_hosts = sys1[7600],sys2[7600]</span>
+<span class="dim">#                   </span><span style="color:#ff8095">+ sys3[7600]  ← today, wrong</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>2 · Where the values come from</h2>
+  <div class="flow">
+    <div class="row">
+      <div class="step"><b>1 · zowe.yaml</b><code>haInstances.&lt;id&gt;.hostname</code>, optional per-instance <code>components.*.enabled</code><span class="where">operator input — the single source</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>2 · configmgr</b>flattens to <code>ZWE_haInstances_&lt;id&gt;_*</code>; current one as <code>ZWE_haInstance_hostname</code><span class="where">zowe-install-packaging bin/libs/configmgr.ts</span></div>
+      <div class="arrow">→</div>
+      <div class="step wire"><b>3 · start.sh</b><code>jgroups.bind.address</code> = explicit host, else <code>ZWE_haInstance_hostname</code><span class="where">apiml-package/…/bin/start.sh:439 · caching-service-package/…/start.sh:159</span></div>
+    </div>
+    <div class="row">
+      <div class="step new"><b>4 · getInitialHosts() <span class="badge">#4400 gap</span></b>explicit list, else every <code>ZWE_haInstances_*_hostname</code> + own port, else <code>hostname[port]</code><span class="where">caching-service/…/infinispan/config/InfinispanConfig.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>5 · JGroups TCPPING</b><code>initial_hosts</code>, <code>port_range=0</code><span class="where">caching-service/src/main/resources/infinispan.xml</span></div>
+      <div class="arrow">→</div>
+      <div class="step gateway"><b>6 · Health</b>cluster <code>UP</code> only if <code>initialHosts.length ≤ members</code><span class="where">caching-service/…/health/InfinispanHealthIndicator.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step wire"><b>7 · Test reads</b><code>components.infinispan.details .infinispan.cluster.*</code><span class="where">GET /application/health on every node</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>3 · Scenarios the test asserts (and today's colour)</h2>
+  <table>
+    <thead><tr><th style="width:21%">Scenario</th><th style="width:27%">Topology (one shared zowe.yaml)</th><th>Expectation on every node</th><th style="width:19%">On v3.x.x today</th></tr></thead>
+    <tbody>
+      <tr><td><b>AC1 + AC2 · zero config</b></td><td class="mono">lpar1 127.0.0.1 · lpar2 127.0.0.2<br>no jgroups.host, no initialHosts</td><td><code>initialHosts = [127.0.0.1[p], 127.0.0.2[p]]</code>, 2 members, cluster <code>UP</code></td><td><span class="pill ok">PASSES · 55 s</span></td></tr>
+      <tr><td><b>Disabled instance</b></td><td class="mono">+ lpar3 127.0.0.3<br>components.apiml.enabled=false</td><td>lpar3 is <b>not</b> a peer; cluster <code>UP</code></td><td><span class="pill no">FAILS · 3/3 retries</span><br><span class="note">initialHosts has <code>127.0.0.3[47600]</code>; cluster <code>DOWN</code> with 2/2 nodes connected</span></td></tr>
+      <tr><td><b>AC5 · explicit wins</b></td><td class="mono">initialHosts set to lpar1+lpar2<br>lpar9 defined, left out</td><td><code>initialHosts</code> = explicit list, cluster <code>UP</code></td><td><span class="pill ok">PASSES · 55 s</span></td></tr>
+      <tr><td><b>AC3 · no haInstances</b></td><td class="mono">single node 127.0.0.1</td><td><code>initialHosts = [127.0.0.1[p]]</code>, 1 member, <code>UP</code></td><td><span class="pill ok">PASSES · 45 s</span></td></tr>
+      <tr><td><b>Two instances on one LPAR</b></td><td class="mono">same hostname, different ports</td><td>needs each peer's own port</td><td><span class="pill warn">OPEN DECISION</span></td></tr>
+      <tr><td><b>Single enabled instance</b></td><td class="mono">haInstances with 1 enabled</td><td>auto-standalone?</td><td><span class="pill warn">OPEN DECISION</span></td></tr>
+    </tbody>
+  </table>
+  <p class="note">Local run on the home box (JDK 17, <code>origin/v3.x.x</code> @ 1d5349551): 3 passed, 1 failed (×3 with test-retry), 5 m 38 s. With a throwaway patch that skips instances whose <code>components_{apiml,caching_service}_enabled=false</code>, all 4 passed in 4 m 13 s. The patch was reverted and is not in the PR.</p>
+</section>
+
+<section>
+  <h2>4 · The red scenario, observed</h2>
+  <div class="topo">
+    <div class="node"><b>lpar1 · 127.0.0.1</b>API ML running<div class="m">bind 127.0.0.1:47600</div></div>
+    <div class="node"><b>lpar2 · 127.0.0.2</b>API ML running<div class="m">bind 127.0.0.2:47600</div></div>
+    <div class="node off"><b>lpar3 · 127.0.0.3</b>components.apiml.enabled: false<div class="m">nothing listens</div></div>
+  </div>
+  <div class="compare" style="margin-top:12px">
+    <div class="panel"><div class="title red">Health on lpar1 — today</div>"cluster": {
+  "status": <span class="mdel">"DOWN"</span>,
+  "initialHosts": [<span class="mdel">"127.0.0.3[47600]"</span>,
+                   "127.0.0.2[47600]",
+                   "127.0.0.1[47600]"],
+  "members": ["…-991", "…-48415"]     <span class="dim">// 2 &lt; 3</span>
+}</div>
+    <div class="panel"><div class="title teal">Health on lpar1 — with the fix</div>"cluster": {
+  "status": <span class="madd">"UP"</span>,
+  "initialHosts": ["127.0.0.1[47600]",
+                   "127.0.0.2[47600]"],
+  "members": ["…-35270", "…-64165"]   <span class="dim">// 2 = 2</span>
+}</div>
+  </div>
+</section>
+
+<section>
+  <h2>5 · Where it runs in CI</h2>
+  <div class="flow"><div class="row">
+    <div class="step"><b>Workflow</b>PR to v3.x.x, workflow_dispatch<span class="where">.github/workflows/infinispan-jgroup-stability-test.yml</span></div>
+    <div class="arrow">→</div>
+    <div class="step wire"><b>Harness</b>real <code>start.sh</code> per node, loopback 127.0.0.x per "LPAR"<span class="where">apiml-package/src/main/resources/bin/start.sh</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Task</b><code>runInfinispanJGroupStabilityTest</code><span class="where">integration-tests/build.gradle</span></div>
+    <div class="arrow">→</div>
+    <div class="step new"><b>Test class</b><code>@Tag("InfinispanJGroupStabilityTest")</code>, Linux only<span class="where">functional/caching/InfinispanHaAutoConfigurationTest.java</span></div>
+  </div></div>
+  <p class="note">No workflow change. Adds about 4 minutes to a job with a 25-minute timeout. If that becomes tight, give the class its own tag and job.</p>
+</section>
+
+<section>
+  <h2>6 · Points to settle with engineering</h2>
+  <div class="cards">
+    <div class="card red"><h4>Exclude disabled instances from initialHosts</h4><p>The fix stays in <code>InfinispanConfig</code>. It should reuse the enabled-instance logic of <code>validateStandaloneConfiguration()</code> (per-instance override, then <code>ZWE_components_&lt;c&gt;_enabled</code>) instead of a second copy. Component key: <code>apiml</code> (modulith) or <code>caching_service</code>.</p></div>
+    <div class="card warn"><h4>Two instances on one LPAR</h4><p>Peers are built as <code>hostname[own port]</code>. Same-host instances with different ports still need a manual <code>initialHosts</code>. Options: read <code>ZWE_haInstances_&lt;id&gt;_components_*_storage_infinispan_jgroups_port</code>, or document it as unsupported.</p></div>
+    <div class="card teal"><h4>Single enabled instance → standalone?</h4><p>#5045 made <code>standalone</code> opt-in on purpose (PAT revocation salt, HA conversion). Decide whether a single enabled instance should switch automatically, or stay as it is and just be documented.</p></div>
+    <div class="card"><h4>Close-out of #4400</h4><p>The description's goal (compute values in start.sh or code) is met by #4731 and the start.sh fallback. The remaining work is this fix plus AC6 docs: mark <code>jgroups.host</code> and <code>initialHosts</code> as optional in HA.</p></div>
+  </div>
+</section>
+
+<div class="footnote">Sources: issue zowe/api-layer#4400 · draft PR #5165 · merged #4731 (derive initial hosts) and #5045 (standalone mode) · <code>InfinispanConfig.java</code>, <code>InfinispanHealthIndicator.java</code>, <code>infinispan.xml</code>, both <code>start.sh</code> on <code>origin/v3.x.x</code> @ 1d5349551 · local verification 2026-12-22, home box, JDK 17, Linux loopback 127.0.0.1–3.</div>
+</main>
+</body>
+</html>

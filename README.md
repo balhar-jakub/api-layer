@@ -6,6 +6,7 @@ never merges into `v3.x.x`.
 
 | Issue | Files |
 |---|---|
+| [#4400 — Infinispan HA configuration (derived JGroups peers)](https://github.com/zowe/api-layer/issues/4400) | `4400/4400-infinispan-ha-review.html`, `4400/4400-infinispan-ha-review.png` |
 | [#4405 — group instances (instance grouping routing)](https://github.com/zowe/api-layer/issues/4405) | `4405/4405-instance-grouping-visualization.html`, `4405/4405-instance-grouping-visualization.png` |
 | [#5114 — forward X-RateLimit-Remaining response header](https://github.com/zowe/api-layer/issues/5114) | `5114/5114-rate-limit-response-headers-visualization.html`, `5114/5114-rate-limit-response-headers-visualization.png` |
 | [#5113 — rate-limiter bucket eviction](https://github.com/zowe/api-layer/issues/5113) | `5113/5113-rate-limiter-bucket-eviction-visualization.html`, `5113/5113-rate-limiter-bucket-eviction-visualization.png` |
