@@ -6,6 +6,7 @@ never merges into `v3.x.x`.
 
 | Issue | Files |
 |---|---|
+| [#5113 — rate-limiter bucket eviction](https://github.com/zowe/api-layer/issues/5113) | `5113/5113-rate-limiter-bucket-eviction-visualization.html`, `5113/5113-rate-limiter-bucket-eviction-visualization.png` |
 | [#4705 — OTel log signal for unrouted requests](https://github.com/zowe/api-layer/issues/4705) | `4705/4705-unrouted-otel-log-visualization.html`, `4705/4705-unrouted-otel-log-visualization.png` |
 
 Open the `.html` locally in a browser (self-contained, no external assets).

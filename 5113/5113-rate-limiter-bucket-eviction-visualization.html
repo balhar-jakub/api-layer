@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#5113 — rate-limiter bucket eviction review</title>
+<style>
+  :root {
+    --broadcom-red: #E4002B; --broadcom-dark: #00205B; --broadcom-dark2: #001740;
+    --teal: #00A3AD; --teal-soft: #E6F7F8; --red-soft: #FDEDEF;
+    --ink: #1a1a2e; --paper: #f7f8fa; --card: #ffffff; --line: #e3e6ea;
+    --ok: #0f7b3d; --ok-bg: #E9F6EF; --no: #b3261e; --no-bg: #FDEDEF;
+    --warn: #8a6d00; --warn-bg: #FFF8E1;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.55; }
+  .hero { background: linear-gradient(135deg, var(--broadcom-dark) 0%, var(--broadcom-dark2) 60%, #000d24 100%); color: #fff; padding: 44px 6vw 36px; }
+  .hero .kicker { color: var(--teal); font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; font-size: 12px; }
+  .hero h1 { font-size: 33px; font-weight: 800; margin: 10px 0 6px; }
+  .hero h1 .accent { color: var(--broadcom-red); }
+  .hero p.sub { color: #b8c4d6; font-size: 15px; max-width: 920px; }
+  .hero .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .hero .meta div { font-size: 12.5px; color: #93a4bd; }
+  .hero .meta b { display: block; color: #fff; font-size: 13.5px; font-weight: 600; }
+  .redbar { height: 4px; background: linear-gradient(90deg, var(--broadcom-red) 0%, var(--broadcom-red) 55%, var(--teal) 55%, var(--teal) 100%); }
+  main { max-width: 1120px; margin: 0 auto; padding: 34px 4vw 70px; }
+  section { margin-bottom: 42px; }
+  h2 { font-size: 21px; color: var(--broadcom-dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 3px solid var(--broadcom-red); display: inline-block; }
+  p { margin-bottom: 10px; font-size: 14.5px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #eef1f5; padding: 1px 5px; border-radius: 4px; color: var(--broadcom-dark); }
+  .kpis { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 10px 14px; min-width: 150px; flex: 1 1 150px; }
+  .kpi b { display: block; font-size: 19px; color: var(--broadcom-dark); }
+  .kpi span { font-size: 11.5px; color: #5c6b80; }
+  .kpi.red b { color: var(--broadcom-red); }
+  .kpi.teal b { color: #00686e; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .compare .panel { background: #0d1526; color: #dbe4f0; border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.65; overflow-x: auto; white-space: pre-wrap; }
+  .panel .title { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 8px; }
+  .panel .add { background: rgba(0, 163, 173, 0.22); border-left: 3px solid var(--teal); padding-left: 6px; display: block; color: #a6f2ee; }
+  .panel .del { background: rgba(228, 0, 43, 0.16); border-left: 3px solid var(--broadcom-red); padding-left: 6px; display: block; color: #ffc3ce; }
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .step { flex: 1 1 175px; border-radius: 8px; padding: 11px 12px; font-size: 12.3px; border: 1.5px solid var(--line); background: var(--card); }
+  .step b { display: block; font-size: 12.8px; margin-bottom: 3px; color: var(--broadcom-dark); }
+  .step .where { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: #6a7a91; overflow-wrap: anywhere; word-break: break-word; }
+  .step.new { border-color: var(--broadcom-red); background: var(--red-soft); }
+  .step.new b { color: var(--broadcom-red); }
+  .step.wire { border-color: var(--teal); background: var(--teal-soft); }
+  .arrow { align-self: center; color: #9aa7b8; font-size: 17px; font-weight: 700; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--broadcom-red); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 8px; overflow: hidden; }
+  th { background: var(--broadcom-dark); color: #fff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 12px; }
+  td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.no { background: var(--no-bg); color: var(--no); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--teal-soft); color: #00686e; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.red { border-left: 5px solid var(--broadcom-red); }
+  .card.teal { border-left: 5px solid var(--teal); }
+  .card.warn { border-left: 5px solid #d7a400; }
+  .card h4 { font-size: 13.5px; color: var(--broadcom-dark); margin-bottom: 5px; }
+  .card p { font-size: 13px; color: #33475f; }
+  .footnote { font-size: 12px; color: #66738a; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 28px; }
+  .footnote a { color: #33507a; }
+  @media (max-width: 820px) { .compare, .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="kicker">Zowe / api-layer · Issue #5113</div>
+  <h1>Reclaim <span class="accent">idle</span> rate-limit buckets — never a caller's allowance</h1>
+  <p class="sub"><code style="background:rgba(255,255,255,.12);color:#dbe4f0">InMemoryRateLimiter</code> keeps one Bucket4j bucket per caller key and service until the process restarts. The issue asks for a cleanup pass that removes buckets nobody used for an hour — and only when recreating the bucket cannot hand out extra requests. This page shows the proposed contract, the tests that pin it, and where the picture has open decisions.</p>
+  <div class="meta">
+    <div><b>Issue</b>zowe/api-layer #5113 (open, enhancement, size/M)</div>
+    <div><b>Tests</b>Draft PR #5156 · branch hermes/gh5113-tests</div>
+    <div><b>Base</b>v3.x.x @ de8d5bd5c · v3.6.14-SNAPSHOT</div>
+    <div><b>Reference impl.</b>none yet — tests first; #5125 still open</div>
+    <div><b>Runs in</b>:gateway-service:test (no workflow change)</div>
+  </div>
+</div>
+<div class="redbar"></div>
+
+<main>
+
+<section>
+  <div class="kpis">
+    <div class="kpi red"><b>12 red · 1 green</b><span>new tests on base · negative control green</span></div>
+    <div class="kpi"><b>33 existing</b><span>tests in the same classes stay green</span></div>
+    <div class="kpi teal"><b>46 / 46</b><span>pass against a throwaway prototype of the contract</span></div>
+    <div class="kpi"><b>60 min</b><span>default inactivity interval · setting in minutes</span></div>
+  </div>
+
+  <h2>1 · The change in one picture</h2>
+  <p>State of <code>InMemoryRateLimiter</code> for one service, with a caller that made one request at t=0 and one that was throttled at t=0; time advanced 61 minutes with a 1-minute refill and a 2-hour refill respectively.</p>
+  <div class="compare">
+    <div class="panel"><div class="title">Today — grows until restart</div>serviceRateLimits["svc"].buckets =
+  "caller-A" → { bucket: 5/5, lastUse: — }
+  "caller-B" → { bucket: 0/5, lastUse: — }
+  "ip:198.51.100.7" → { bucket: 3/5, lastUse: — }   // after #5125
+  "caller-C" → …  every key that ever reached the service
+<span class="del">no timestamp → nothing can be reclaimed</span></div>
+    <div class="panel"><div class="title">After #5113 — one cleanup pass</div>evictIdleBuckets() → 1
+
+  "caller-A": idle 61 ≥ 60 and <b>remaining 5 == capacity 5</b>
+<span class="add">    → removed; next request recreates it at 5/5</span>
+  "caller-B": idle 61 ≥ 60 but <b>remaining 0 &lt; 5</b>
+    → kept; 6th request still 429
+  "caller-C" (after #5125): per-IP bucket, same rule
+<span class="add">debug: "…service 'svc' reclaimed the idle bucket of caller '3f9a1c02'"</span>
+    <span class="del">never the raw caller key — callerFingerprint() only</span></div>
+  </div>
+  <p style="margin-top:10px">The safety rule is the whole design: a reclaimed bucket starts full again, so removal is only allowed when the caller already had its full allowance. A throttled or partially used bucket is never eligible, no matter how long it sits idle.</p>
+</section>
+
+<section>
+  <h2>2 · Where the cleanup sits</h2>
+  <div class="flow">
+    <div class="row">
+      <div class="step"><b>1 · Request arrives</b>isAllowed(serviceId, callerId)<br><span class="where">gateway-service/…/filters/InMemoryRateLimiter.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>2 · Bucket is used</b>consume(); remember last use on <code>timeMeter</code><br><span class="where">CallerBucket in InMemoryRateLimiter.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>3 · Cleanup pass <span class="badge">#5113</span></b>evictIdleBuckets() → count removed; idle ≥ interval AND remaining == capacity<br><span class="where">InMemoryRateLimiter.java (proposed seam)</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>4 · Scheduled tick <span class="badge">#5113</span></b>any unconditional @Component with @Scheduled — not GatewayScanJob<br><span class="where">gateway-service/…/gateway/scheduled/ · class name free</span></div>
+    </div>
+    <div class="row">
+      <div class="step wire"><b>5 · Observation point</b>evictIdleBuckets() return value + debug log line with fingerprint<br><span class="where">gateway-service/src/test/…/filters/IdleBucketEviction.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step wire"><b>6 · Tests read it</b>InMemoryRateLimiterTest, RateLimiterServiceIsolationTest, RateLimiterBucketEvictionScheduleTest<br><span class="where">gateway-service/src/test/java/org/zowe/apiml/gateway/…</span></div>
+    </div>
+  </div>
+  <p style="margin-top:10px">Until the implementation exists, the seam is reached through <code>IdleBucketEviction</code> (reflection in one test helper): a missing member fails the test with <em>“InMemoryRateLimiter#evictIdleBuckets() is not implemented yet (#5113)”</em> instead of a compile error. Renaming the member after review is a one-line change.</p>
+</section>
+
+<section>
+  <h2>3 · Eligibility rule and the race the test pins</h2>
+  <div class="compare">
+    <div class="panel" style="background:#fff;color:#1a1a2e;border:1px solid var(--line)"><div class="title" style="color:var(--broadcom-dark)">Eligibility truth table (per caller bucket)</div>
+idle ≥ inactivity interval   remaining == capacity   → evict
+yes                          yes                     → <span class="pill no">REMOVE</span>
+yes                          no (throttled or partial) → <span class="pill ok">KEEP</span>
+no                           yes                     → <span class="pill ok">KEEP</span>
+no                           no                      → <span class="pill ok">KEEP</span>
+
+<b>"No" covers both:</b> 0 of 5 (throttled) and 2 of 5 (partially replenished).
+Recreating either would hand the caller extra requests.
+    </div>
+    <div class="panel"><div class="title">Race: 12 requests + cleanup on one idle full bucket (capacity 5)</div>Thread pool (13) per round, 50 rounds:
+  request × 12  → isAllowed(svc, caller)
+  cleanup × 20  → evictIdleBuckets()
+
+Invariant asserted every round: <b>admitted == 5</b>, never 6.
+<span class="add">if cleanup sees remaining == 5 and removes before a
+consume lands, the request retries on a NEW bucket of 5
+→ still 5 admitted in total</span>
+<span class="del">broken if a request consumes the removed bucket
+AND a new bucket is created → 6 admitted</span>
+    </div>
+  </div>
+  <p style="margin-top:10px">This is AC5 of the issue: “Concurrent isAllowed() calls and cleanup for the same service/caller key never produce two independently consumable buckets or admit more than the configured number of requests.” The prototype verified that synchronizing the consume / evict decision per bucket satisfies it across 50 rounds.</p>
+</section>
+
+<section>
+  <h2>4 · Scenarios the tests assert (and today's colour)</h2>
+  <table>
+    <thead><tr><th>Scenario</th><th>Setup → call</th><th>Asserts</th><th>On base today</th></tr></thead>
+    <tbody>
+      <tr><td><b>Many idle callers</b><br><code>…ManyDistinctCallersThatStayedIdle…</code></td><td class="mono">5/5/1 · 100 callers × 1 req · +61 min<br>evictIdleBuckets()</td><td>returns 100; second pass 0; returning caller gets 5</td><td><span class="pill no">FAILS — no evictIdleBuckets</span></td></tr>
+      <tr><td><b>Partially used, before refill</b></td><td class="mono">5/5/120 · 3 callers × 2 req · +61 min</td><td>returns 0; each caller keeps exactly 3</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Throttled caller — negative control</b></td><td class="mono">5/5/120 · exhausted · +61 min · no cleanup call</td><td>still 429; refill at 120 restores 5</td><td><span class="pill ok">PASSES (control)</span></td></tr>
+      <tr><td><b>Exhausted bucket, pass invoked</b></td><td class="mono">5/5/120 · exhausted · +61 min · evict</td><td>returns 0; caller still rejected</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Partially replenished</b></td><td class="mono">5/2/120 · exhausted · +130 min → holds 2 of 5</td><td>returns 0; allowance stays 2</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Continued activity</b></td><td class="mono">5/5/1 · used at 0 and 30 · check at 70 (idle 40) then 100 (idle 70)</td><td>0 at 70 (creation 70 min old, clock from last use); 1 at 100</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Recreated from current config</b></td><td class="mono">reclaimed → configure 3/3/1 → next request</td><td>allowance is 3, from serviceConfiguration(serviceId)</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Per-key / per-service isolation</b></td><td class="mono">serviceA active+idle caller · serviceB active · t=70</td><td>returns exactly 2; active caller kept</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Diagnostics safety</b></td><td class="mono">logback ListAppender at DEBUG · 1 reclaimed caller</td><td>service + callerFingerprint logged; raw key never</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Concurrency race</b></td><td class="mono">50 rounds · 12 requests + 20 cleanup passes</td><td>admitted == 5 every round</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Default interval + setting</b><br><code>GatewayDefaults…</code></td><td class="mono">new InMemoryRateLimiter()</td><td>inactivityInterval == 60; @Value pins ${apiml.gateway.rateLimiterInactivityInterval:60}</td><td><span class="pill no">FAILS — no field</span></td></tr>
+      <tr><td><b>Through RouteLocator + filter chain</b><br><code>RateLimiterServiceIsolationTest</code></td><td class="mono">real gateway stack · 2 services · same timeline</td><td>returns 2; allowances 5 / 5 / 5 unchanged</td><td><span class="pill no">FAILS — no method</span></td></tr>
+      <tr><td><b>Scheduling with registry off</b><br><code>RateLimiterBucketEvictionScheduleTest</code></td><td class="mono">context · apiml.gateway.registry.enabled=false</td><td>@Scheduled bean active → tick reclaims; close() &lt; 5 s</td><td><span class="pill no">FAILS — only GatewayScanJob, conditional</span></td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:10px"><b>Local run on base:</b> <code>./gw :gateway-service:test --tests …InMemoryRateLimiterTest --tests …RateLimiterServiceIsolationTest --tests …RateLimiterBucketEvictionScheduleTest</code> → <b>70 tests completed, 36 failed</b> (12 new tests across the 3 <code>test-retry</code> rounds). Prototype of the contract (not committed): <b>46 tests, 0 failures</b>.</p>
+</section>
+
+<section>
+  <h2>5 · Where it runs in CI</h2>
+  <div class="flow"><div class="row">
+    <div class="step"><b>Pull request</b>any change to gateway-service<br><span class="where">ci.yml → build/test job</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Module test task</b>:gateway-service:test<br><span class="where">gateway-service/build.gradle</span></div>
+    <div class="arrow">→</div>
+    <div class="step new"><b>New expectations <span class="badge">#5113</span></b>red until the implementation lands; green after<br><span class="where">3 test classes (46 tests)</span></div>
+    <div class="arrow">→</div>
+    <div class="step wire"><b>Regression gate</b>@RateLimitTest suite unchanged — no HTTP-observable signal<br><span class="where">integration-tests/…/integration-tests.yml (no edit)</span></div>
+  </div></div>
+  <p style="margin-top:10px">Eviction is deliberately transparent: a reclaimed full bucket and a refilled bucket answer identically (same status, <code>X-RateLimit-Remaining</code>, 429 body), so there is no HTTP assertion to add. The <code>@RateLimitTest</code> suite stays as the AC10 quality gate. <b>No workflow change.</b></p>
+</section>
+
+<section>
+  <h2>6 · Points to settle with engineering</h2>
+  <div class="cards">
+    <div class="card red"><h4>@EnableScheduling is on the conditional GatewayScanJob</h4><p>With <code>apiml.gateway.registry.enabled=false</code> (the default) the standalone Gateway never enables scheduling — only the modulith has an unconditional <code>@EnableScheduling</code> (<code>ModulithConfig</code>). A new <code>@Scheduled</code> component alone will not tick in the standalone gateway; the annotation has to move to an unconditional configuration (or the new component needs its own).</p></div>
+    <div class="card"><h4>Mechanism: explicit sweep vs Caffeine Expiry</h4><p>The proposed seam (<code>evictIdleBuckets()</code> returns a count) works for either. Note Caffeine <code>expireAfterAccess</code> alone would evict depleted buckets and violate AC2; a custom <code>Expiry</code> still needs a maintenance trigger (<code>cleanUp()</code> from a schedule) to reclaim without another request. If Caffeine wins, keep the count/eligibility rule.</p></div>
+    <div class="card teal"><h4>Setting name, unit, schema home</h4><p>Proposed <code>apiml.gateway.rateLimiterInactivityInterval</code>, integer <b>minutes</b>, default <b>60</b> — mirrors <code>rateLimiterRefillDuration</code>. Schema files: <code>apiml-package/…/schemas/apiml-config.json</code> and <code>gateway-package/…/schemas/gateway-config.json</code> under <code>properties.apiml.properties.gateway.properties</code>. Docs-site page is separate work (out of scope).</p></div>
+    <div class="card"><h4>Anonymous buckets arrive with #5125</h4><p>On <code>v3.x.x</code> only authenticated callers are in the map. #5125 (open) adds per-IP buckets to the same map — covered by the same cleanup once rebased — plus one aggregate anonymous bucket per service, a single constant entry that cannot grow. Decide whether an idle aggregate should be reset alongside (behaviour-neutral for a full bucket).</p></div>
+    <div class="card warn"><h4>No HTTP-observable signal → gate is the unit/acceptance layer</h4><p>Reclaimed and refilled buckets behave identically on the wire, so the contract lives in the <code>gateway-service</code> tests (real limiter, real RouteLocator + filter chain, manual clock). The <code>integration-tests</code> <code>@RateLimitTest</code> suite is unchanged unless you want an external signal (metric or log counter) — a separate decision.</p></div>
+    <div class="card"><h4>Tests reach the seam by reflection until it exists</h4><p><code>IdleBucketEviction</code> resolves <code>evictIdleBuckets</code> and <code>inactivityInterval</code> by name so the suite compiles on <code>v3.x.x</code> and fails loudly. Once the implementation merges, replace its bodies with direct calls — or keep it as the one place that owns the member names.</p></div>
+  </div>
+</section>
+
+<div class="footnote">
+  Sources: issue <a href="https://github.com/zowe/api-layer/issues/5113">zowe/api-layer#5113</a> · draft test PR <a href="https://github.com/zowe/api-layer/pull/5156">#5156</a> (branch <code>hermes/gh5113-tests</code>, base <code>v3.x.x</code> @ <code>de8d5bd5c</code>, v3.6.14-SNAPSHOT) · related <a href="https://github.com/zowe/api-layer/pull/5105">#5105</a> (merged per-service model) and <a href="https://github.com/zowe/api-layer/pull/5125">#5125</a> (open, validated-identity + per-IP buckets) ·
+  code anchors: <code>gateway-service/src/main/java/org/zowe/apiml/gateway/filters/InMemoryRateLimiter.java</code>, <code>gateway-service/src/main/java/org/zowe/apiml/gateway/scheduled/GatewayScanJob.java</code>, <code>apiml/src/main/java/org/zowe/apiml/ModulithConfig.java</code> · local verification 2026-12-22 · no reference implementation exists yet — the contract is the proposal in PR #5156.
+</div>
+</main>
+</body>
+</html>
