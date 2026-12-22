@@ -1,0 +1,11 @@
+# PM review visualizations
+
+Single-page HTML walkthroughs (plus full-page PNG export) prepared for engineering review of
+`zowe/api-layer` issues. This branch is an orphan on purpose: it carries only these artifacts and
+never merges into `v3.x.x`.
+
+| Issue | Files |
+|---|---|
+| [#4705 — OTel log signal for unrouted requests](https://github.com/zowe/api-layer/issues/4705) | `4705/4705-unrouted-otel-log-visualization.html`, `4705/4705-unrouted-otel-log-visualization.png` |
+
+Open the `.html` locally in a browser (self-contained, no external assets).

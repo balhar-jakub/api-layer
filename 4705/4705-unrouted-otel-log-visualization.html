@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#4705 — OTel log signal for unrouted requests</title>
+<style>
+  :root {
+    --broadcom-red: #E4002B;
+    --broadcom-dark: #00205B;
+    --broadcom-dark2: #001740;
+    --teal: #00A3AD;
+    --teal-soft: #E6F7F8;
+    --red-soft: #FDEDEF;
+    --ink: #1a1a2e;
+    --paper: #f7f8fa;
+    --card: #ffffff;
+    --line: #e3e6ea;
+    --ok: #0f7b3d;
+    --ok-bg: #E9F6EF;
+    --no: #b3261e;
+    --no-bg: #FDEDEF;
+    --warn: #8a6d00;
+    --warn-bg: #FFF8E1;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.55; }
+
+  .hero { background: linear-gradient(135deg, var(--broadcom-dark) 0%, var(--broadcom-dark2) 60%, #000d24 100%); color: #fff; padding: 44px 6vw 36px; }
+  .hero .kicker { color: var(--teal); font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; font-size: 12px; }
+  .hero h1 { font-size: 33px; font-weight: 800; margin: 10px 0 6px; letter-spacing: -0.5px; }
+  .hero h1 .accent { color: var(--broadcom-red); }
+  .hero p.sub { color: #b8c4d6; font-size: 15px; max-width: 920px; }
+  .hero .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .hero .meta div { font-size: 12.5px; color: #93a4bd; }
+  .hero .meta b { display: block; color: #fff; font-size: 13.5px; font-weight: 600; }
+  .redbar { height: 4px; background: linear-gradient(90deg, var(--broadcom-red) 0%, var(--broadcom-red) 55%, var(--teal) 55%, var(--teal) 100%); }
+
+  main { max-width: 1120px; margin: 0 auto; padding: 34px 4vw 70px; }
+  section { margin-bottom: 42px; }
+  h2 { font-size: 21px; color: var(--broadcom-dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 3px solid var(--broadcom-red); display: inline-block; }
+  h3 { font-size: 14.5px; color: var(--broadcom-dark); margin: 14px 0 6px; }
+  p { margin-bottom: 10px; font-size: 14.5px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #eef1f5; padding: 1px 5px; border-radius: 4px; color: var(--broadcom-dark); }
+
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+  .compare .panel { background: #0d1526; color: #dbe4f0; border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.65; overflow-x: auto; }
+  .compare .panel .title { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 8px; }
+  .panel.before .title { color: #ff8fa3; }
+  .panel.after .title { color: #7fe0c3; }
+  .panel .k { color: #8fb4ff; }
+  .panel .s { color: #ffd479; }
+  .panel .add { background: rgba(0, 163, 173, 0.22); border-left: 3px solid var(--teal); padding-left: 6px; display: block; color: #a6f2ee; }
+  .panel .muted { color: #7d8ca3; }
+
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .step { flex: 1 1 175px; border-radius: 8px; padding: 11px 12px; font-size: 12.3px; border: 1.5px solid var(--line); background: var(--card); position: relative; }
+  .step b { display: block; font-size: 12.8px; margin-bottom: 3px; color: var(--broadcom-dark); }
+  .step .where { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: #6a7a91; word-break: break-word; }
+  .step.gateway { border-color: var(--broadcom-dark); background: #f4f7fb; }
+  .step.new { border-color: var(--broadcom-red); background: var(--red-soft); }
+  .step.new b { color: var(--broadcom-red); }
+  .step.wire { border-color: var(--teal); background: var(--teal-soft); }
+  .step.wire b { color: #00686e; }
+  .step.test { border-color: var(--broadcom-red); background: #fff5f7; }
+  .arrow { align-self: center; color: #9aa7b8; font-size: 17px; font-weight: 700; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.4px; vertical-align: middle; margin-left: 4px; }
+  .badge.new { background: var(--broadcom-red); color: #fff; }
+  .badge.now { background: #d6dde7; color: #33475f; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 8px; overflow: hidden; }
+  th { background: var(--broadcom-dark); color: #fff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 12px; letter-spacing: 0.3px; }
+  td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; }
+
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.3px; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.no { background: var(--no-bg); color: var(--no); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--teal-soft); color: #00686e; }
+
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; box-shadow: 0 1px 3px rgba(0,32,91,0.06); }
+  .card.red { border-left: 5px solid var(--broadcom-red); }
+  .card.teal { border-left: 5px solid var(--teal); }
+  .card h4 { font-size: 13.5px; color: var(--broadcom-dark); margin-bottom: 5px; }
+  .card p, .card li { font-size: 13px; color: #33475f; }
+  ul.tight { margin: 6px 0 0 18px; }
+  ul.tight li { margin-bottom: 3px; }
+
+  .kpi-row { display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 18px; }
+  .kpi { flex: 1 1 150px; background: var(--card); border: 1px solid var(--line); border-top: 4px solid var(--teal); border-radius: 8px; padding: 10px 13px; }
+  .kpi .num { font-size: 20px; font-weight: 800; color: var(--broadcom-dark); }
+  .kpi .lbl { font-size: 11px; color: #5a6b80; text-transform: uppercase; letter-spacing: 0.6px; }
+  .kpi.red-top { border-top-color: var(--broadcom-red); }
+
+  .footnote { font-size: 12px; color: #66738a; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 28px; }
+  @media (max-width: 820px) { .compare, .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="kicker">Zowe / api-layer · Issue #4705</div>
+  <h1>OTel log signal for <span class="accent">unrouted</span> requests</h1>
+  <p class="sub">When APIML cannot route a request — an unknown Service ID (404) or a service with no reachable instance (503) — the log signal must say <i>why</i>. Today those records carry the response code in <code style="background:transparent;color:#8fd3e8">service.response_code</code> and nothing about the error. This page shows the two records before/after, the code that must fill them, and what the new integration test asserts.</p>
+  <div class="meta">
+    <div><b>Issue</b>zowe/api-layer #4705 (open)</div>
+    <div><b>Integration tests</b>draft PR #5153 · branch hermes/gh4705-tests</div>
+    <div><b>Reference impl.</b>branch hermes/gh4705 (PR #4725, closed unmerged)</div>
+    <div><b>Runs in</b>Register job · modulith + OTel collector</div>
+  </div>
+</div>
+<div class="redbar"></div>
+
+<main>
+
+<div class="kpi-row">
+  <div class="kpi red-top"><div class="num">3</div><div class="lbl">new attributes</div></div>
+  <div class="kpi"><div class="num">2</div><div class="lbl">error paths: 404 / 503</div></div>
+  <div class="kpi"><div class="num">4</div><div class="lbl">tests · 2 red · 2 green</div></div>
+  <div class="kpi"><div class="num">0</div><div class="lbl">workflow changes</div></div>
+</div>
+
+<!-- ============================================================ -->
+<section>
+  <h2>1 · The change in one picture</h2>
+  <p><b>A · unknown Service ID.</b> <code>GET /nonexistentservice/api/v1/greeting</code> — no route exists, the gateway answers 404. The left panel is the record read back from the collector on a local v3.x.x run.</p>
+  <div class="compare">
+    <div class="panel before">
+      <div class="title">Today on v3.x.x — observed in local run</div>
+      {
+        <span class="k">"http.request.method"</span>: <span class="s">"GET"</span>,
+        <span class="k">"service.id"</span>: <span class="s">"nonexistentservice"</span>,
+        <span class="k">"service.response_code"</span>: <span class="s">"404"</span>,
+        <span class="k">"url.path"</span>: <span class="s">"/nonexistentservice/api/v1/greeting"</span>,
+        <span class="k">"url.scheme"</span>: <span class="s">"https"</span>
+      }
+      <span class="muted">no error.type, no error.message, no http.response.status_code</span>
+    </div>
+    <div class="panel after">
+      <div class="title">After #4705 — what the test requires</div>
+      {
+        <span class="k">"http.request.method"</span>: <span class="s">"GET"</span>,
+        <span class="k">"service.id"</span>: <span class="s">"nonexistentservice"</span>,
+        <span class="k">"service.response_code"</span>: <span class="s">"404"</span>,
+        <span class="k">"url.path"</span>: <span class="s">"/nonexistentservice/api/v1/greeting"</span>,
+        <span class="k">"url.scheme"</span>: <span class="s">"https"</span>,
+        <span class="add"><span class="k">"http.response.status_code"</span>: <span class="s">"404"</span>,</span>
+        <span class="add"><span class="k">"error.type"</span>: <span class="s">"Service not onboarded"</span>,</span>
+        <span class="add"><span class="k">"error.message"</span>: <span class="s">"Service nonexistentservice is not registered in the API ML"</span></span>
+      }
+      <span class="muted">still no user.id / auth.status — the request was never routed nor authenticated</span>
+    </div>
+  </div>
+
+  <p><b>B · service instance not reachable.</b> A service registered in discovery whose instance does not answer (<code>GET /otelunavailableservice/api/v1/greeting</code> → 503). Left panel: observed today, with a crashed <code>VirtualService</code> on a random port.</p>
+  <div class="compare">
+    <div class="panel before">
+      <div class="title">Today on v3.x.x — observed in local run</div>
+      {
+        <span class="k">"auth.service.auth.method"</span>: <span class="s">"bypass"</span>,
+        <span class="k">"http.request.method"</span>: <span class="s">"GET"</span>,
+        <span class="k">"service.id"</span>: <span class="s">"otelunavailableservice"</span>,
+        <span class="k">"service.instance.id"</span>: <span class="s">"localhost:otelunavailableservice:60262"</span>,
+        <span class="k">"service.response_code"</span>: <span class="s">"503"</span>,
+        <span class="k">"url.path"</span>: <span class="s">"/otelunavailableservice/api/v1/greeting"</span>,
+        <span class="k">"url.scheme"</span>: <span class="s">"https"</span>
+      }
+      <span class="muted">the record claims auth method = bypass for a route that never answered</span>
+    </div>
+    <div class="panel after">
+      <div class="title">After #4705 — what the test requires</div>
+      {
+        <span class="k">"auth.service.auth.method"</span>: <span class="s">"bypass"</span>,
+        <span class="k">"http.request.method"</span>: <span class="s">"GET"</span>,
+        <span class="k">"service.id"</span>: <span class="s">"otelunavailableservice"</span>,
+        <span class="k">"service.instance.id"</span>: <span class="s">"localhost:otelunavailableservice:60262"</span>,
+        <span class="k">"service.response_code"</span>: <span class="s">"503"</span>,
+        <span class="k">"url.path"</span>: <span class="s">"/otelunavailableservice/api/v1/greeting"</span>,
+        <span class="k">"url.scheme"</span>: <span class="s">"https"</span>,
+        <span class="add"><span class="k">"http.response.status_code"</span>: <span class="s">"503"</span>,</span>
+        <span class="add"><span class="k">"error.type"</span>: <span class="s">"Service instance not available"</span>,</span>
+        <span class="add"><span class="k">"error.message"</span>: <span class="s">"Service is not available at https://localhost:60262"</span></span>
+      }
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>2 · Where the signal is built</h2>
+  <p>The two failures take different paths to the client, but both surface as an error signal inside <code>OtelRequestFilter</code>'s chain — today the filter ignores it and just emits whatever defaults it had.</p>
+  <div class="flow">
+    <div class="row">
+      <div class="step gateway"><b>1 · Request</b>Unknown service id, or a registered instance that does not answer<br><span class="where">GET /&lt;serviceId&gt;/api/v1/…</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>2 · OtelRequestFilter <span class="badge now">exists</span></b>WebFilter + GlobalFilter, order <code>HIGHEST_PRECEDENCE+2</code>. Defaults: method, scheme, path, <code>service.id</code> = first path segment. Emits in <code>doFinally</code><br><span class="where">apiml/.../filter/OtelRequestFilter.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>3 · RouteLocator</b>Builds routes only from instances returned by discovery (UP). Unknown id or no UP instance ⇒ <b>no route at all</b><br><span class="where">gateway-service/.../gateway/service/RouteLocator.java</span></div>
+    </div>
+    <div class="row">
+      <div class="step"><b>4a · No route → 404</b><code>NoResourceFoundException</code> → <code>GatewayExceptionHandler</code> writes 404 <code>org.zowe.apiml.common.notFound</code><br><span class="where">gateway-service/.../controllers/GatewayExceptionHandler.java</span></div>
+      <div class="arrow">or</div>
+      <div class="step"><b>4b · Route, connect fails → 503</b><code>NettyRoutingFilterApiml</code> wraps <code>ConnectException</code> into <code>ServiceNotAccessibleException("Service is not available at &lt;uri&gt;")</code> → handler writes 503<br><span class="where">gateway-service/.../config/NettyRoutingFilterApiml.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>5 · Reference impl. <span class="badge new">#4705</span></b><code>doOnError(NoResourceFoundException)</code> → 404 / "Service not onboarded"; <code>doOnError(ServiceNotAccessibleException)</code> → 503 / "Service instance not available"; <code>issue()</code> moved into <code>doFinally</code><br><span class="where">apiml/.../filter/OtelRequestFilter.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>6 · OtelRequestContext <span class="badge new">#4705</span></b>3 new keys: <code>http.response.status_code</code>, <code>error.type</code>, <code>error.message</code><br><span class="where">gateway-service/.../product/opentelemetry/OtelRequestContext.java</span></div>
+    </div>
+    <div class="row">
+      <div class="step wire"><b>7 · Log record wire</b>logger <code>org.zowe.apiml.opentelemetry</code> at INFO → logback OpenTelemetry appender → OTLP → collector → <code>otel/otel-collector/logs.json</code><br><span class="where">otel/otel-collector/config.yml</span></div>
+      <div class="arrow">→</div>
+      <div class="step test"><b>8 · Integration test reads it</b>Polls the collector file (100 ms, 30 s), parses <code>body.stringValue</code>, matches on <code>url.path</code> <i>and</i> on a new record since the request, asserts every attribute<br><span class="where">integration-tests/.../OpenTelemetryRoutingErrorLogTest.java</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>3 · Scenarios the test asserts (and today's colour)</h2>
+  <table>
+    <thead>
+    <tr>
+      <th style="width:22%">Scenario</th>
+      <th style="width:24%">Request → HTTP</th>
+      <th>Expectation on the log record</th>
+      <th style="width:14%">On v3.x.x today</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td><b>Unknown Service ID</b></td>
+      <td class="mono">GET /nonexistentservice/api/v1/greeting → 404</td>
+      <td><code>service.id=nonexistentservice</code>, <code>service.response_code=404</code>, <code>http.response.status_code=404</code>, <code>error.type=Service not onboarded</code>, <code>error.message=Service nonexistentservice is not registered in the API ML</code>; <b>no</b> <code>user.id</code>, <code>auth.status</code>, <code>auth.service.auth.method</code>, <code>service.instance.id</code>; record timestamp inside the request window</td>
+      <td><span class="pill no">FAILS — http.response.status_code is null</span></td>
+    </tr>
+    <tr>
+      <td><b>Instance registered, not reachable</b> (crashed <code>VirtualService</code>, heartbeat keeps it UP)</td>
+      <td class="mono">GET /otelunavailableservice/api/v1/greeting → 503</td>
+      <td><code>service.id</code> + <code>service.instance.id=localhost:otelunavailableservice:&lt;port&gt;</code>, <code>service.response_code=503</code>, <code>http.response.status_code=503</code>, <code>error.type=Service instance not available</code>, <code>error.message</code> starts <code>Service is not available at …:&lt;port&gt;</code>; <b>no</b> <code>user.id</code>, <code>auth.status</code>, <code>auth.error.*</code></td>
+      <td><span class="pill no">FAILS — http.response.status_code is null</span></td>
+    </tr>
+    <tr>
+      <td><b>Downstream answers 404</b> (negative control)</td>
+      <td class="mono">GET /dcbypass/api/v1/status-code?code=404 → 404</td>
+      <td>Routed and answered: <code>service.response_code=404</code>, <b>no</b> <code>http.response.status_code</code>, <b>no</b> <code>error.type</code> / <code>error.message</code> — a downstream 404 is not a routing error</td>
+      <td><span class="pill ok">PASSES</span></td>
+    </tr>
+    <tr>
+      <td><b>Successful routed request</b> (negative control)</td>
+      <td class="mono">GET /dcbypass/api/v1/greeting → 200</td>
+      <td>Routed and answered: <code>service.response_code=200</code>, <b>no</b> <code>http.response.status_code</code>, <b>no</b> <code>error.*</code> — the new attributes appear only on routing errors</td>
+      <td><span class="pill ok">PASSES</span></td>
+    </tr>
+    </tbody>
+  </table>
+  <p style="margin-top:10px;font-size:12.5px;color:#5a6b80">Local run of the draft test class against a real <code>otelcol-contrib</code> 0.167 collector + modulith: <b>4 tests, 2 PASSED, 2 FAILED</b> (3 retry rounds, same failures) — both error scenarios stop on <code>expected: &lt;404|503&gt; but was: &lt;null&gt;</code> for <code>http.response.status_code</code>; every other assertion on those records (method, scheme, path, service.id, instance id, severity, scope, timestamp) already holds.</p>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>4 · Every shape of a routing failure</h2>
+  <p>The issue says "unknown Service ID (or a service that is down)" and expects 404 or 503 with one of two <code>error.type</code> values. In the gateway code there are more shapes than that — and one of them produces a factually wrong message with the reference implementation.</p>
+  <table>
+    <thead>
+    <tr>
+      <th style="width:17%">Shape</th>
+      <th style="width:18%">Example</th>
+      <th style="width:15%">Gateway answers</th>
+      <th>Record today (v3.x.x)</th>
+      <th style="width:19%">After reference #4705</th>
+      <th style="width:11%">In the test PR</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr>
+      <td><b>Unknown service id</b></td>
+      <td class="mono">GET /nonexistentservice/api/v1/greeting</td>
+      <td>404 (<code>NoResourceFoundException</code>)</td>
+      <td><code>service.id=nonexistentservice</code>, <code>service.response_code=404</code>, no error info</td>
+      <td><span class="pill info">error.type=Service not onboarded</span> + message naming the service</td>
+      <td><span class="pill no">red</span> T1</td>
+    </tr>
+    <tr>
+      <td><b>Registered service, instance not reachable</b></td>
+      <td class="mono">GET /otelunavailableservice/api/v1/greeting <span style="color:#6a7a91">(crashed instance)</span></td>
+      <td>503 (<code>ServiceNotAccessibleException</code>)</td>
+      <td><code>service.id</code>, <code>service.instance.id</code>, <code>service.response_code=503</code>, <code>auth.service.auth.method=bypass</code>, no error info</td>
+      <td><span class="pill info">error.type=Service instance not available</span> + <code>Service is not available at &lt;uri&gt;</code></td>
+      <td><span class="pill no">red</span> T2</td>
+    </tr>
+    <tr>
+      <td><b>Service registered but every instance DOWN / deregistered</b></td>
+      <td class="mono">static def whose instance status is DOWN</td>
+      <td><b>404</b> — discovery returns only UP instances, so no route exists</td>
+      <td>same as unknown service (<code>service.response_code=404</code>)</td>
+      <td><span class="pill warn">error.type=Service not onboarded</span> — but the issue asks for 503 "Service instance not available"</td>
+      <td><span class="pill warn">open decision</span></td>
+    </tr>
+    <tr>
+      <td><b>Known service, path does not match any route</b></td>
+      <td class="mono">GET /dcbypass/api/v2/greeting <span style="color:#6a7a91">(route is api/v1)</span>; GET /gateway/does-not-exist</td>
+      <td>404 (<code>NoResourceFoundException</code>)</td>
+      <td><code>service.id=dcbypass</code> / <code>gateway</code>, <code>service.response_code=404</code>, no error info</td>
+      <td><span class="pill no">error.type=Service not onboarded</span> + "Service dcbypass is not registered in the API ML" — <b>a false statement</b>: the service is registered, the path is wrong</td>
+      <td><span class="pill warn">open decision</span></td>
+    </tr>
+    <tr>
+      <td><b>Route exists, downstream answers 503</b></td>
+      <td class="mono">GET /dcbypass/api/v1/status-code?code=503</td>
+      <td>503 (gateway retries 5×, then relays the downstream response)</td>
+      <td><code>service.response_code=503</code>, no error info</td>
+      <td>unchanged — a downstream 503 is a service answer, not a routing failure</td>
+      <td><span class="pill warn">open decision</span> (should it get <code>error.*</code> too?)</td>
+    </tr>
+    <tr>
+      <td><b>Route exists, downstream answers 404</b></td>
+      <td class="mono">GET /dcbypass/api/v1/status-code?code=404</td>
+      <td>404 (relayed)</td>
+      <td><code>service.response_code=404</code>, no error info</td>
+      <td>unchanged</td>
+      <td>negative control T3 <span class="pill ok">green</span></td>
+    </tr>
+    <tr>
+      <td><b>Uppercase service id in the URL</b></td>
+      <td class="mono">GET /NoNExistent/api/v1/greeting</td>
+      <td>404</td>
+      <td><code>service.id=nonexistent</code> (lowercased)</td>
+      <td><code>service.id</code> lowercased but <code>error.message</code> keeps the raw path segment ("Service NoNExistent is not …") — casing differs between the two attributes</td>
+      <td><span class="pill warn">not covered</span></td>
+    </tr>
+    </tbody>
+  </table>
+  <div class="card red" style="margin-top:12px">
+    <h4>The important gap: the reference implementation cannot tell "unknown service" from "known service, unknown path"</h4>
+    <p>Both end up in the same <code>NoResourceFoundException</code>, and the reference implementation derives the service id from the first path segment of the raw request. A typo in a path on an onboarded service (or on a gateway-local path like <code>/gateway/…</code>) is therefore reported as <b>"Service &lt;id&gt; is not registered in the API ML"</b> with <code>error.type=Service not onboarded</code> — while the service is registered and serving. A wrong route <i>version</i> is exactly the <code>GatewayRoutingTest.testWrongRoutingWithBasePath</code> case that already exists in the suite. Fix options: check the discovery client for the service id before choosing the error type, or emit a third <code>error.type</code> (e.g. "Route not found") when the service exists.</p>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>5 · Where it runs in CI</h2>
+  <div class="flow">
+    <div class="row">
+      <div class="step"><b>Register job</b><code>service-registration.yml</code> · matrix: <code>http/protobuf → :4318</code> and <code>grpc → :4317</code><br><span class="where">on: pull_request → v3.x.x</span></div>
+      <div class="arrow">→</div>
+      <div class="step wire"><b>otel/ docker compose</b><code>start_containers.sh</code> starts collector (+ golden tester); the collector writes <code>otel/otel-collector/logs.json</code><br><span class="where">host path, same runner as Gradle</span></div>
+      <div class="arrow">→</div>
+      <div class="step gateway"><b>runStartUpCheckWithOpenTelemetry</b>modulith with telemetry on (<code>environment-configuration-modulith.yml</code>) + discoverable-client, mock-services, node sample<br><span class="where">StartAndCleanApplications listener · start.sh telemetry flags</span></div>
+      <div class="arrow">→</div>
+      <div class="step test"><b>OpenTelemetryRoutingErrorLogTest</b>Tagged <code>@StartupCheck</code> + <code>@OpenTelemetryTest</code> → runs only in this job, excluded from every other integration suite<br><span class="where">no workflow change needed</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section>
+  <h2>6 · Points to settle with engineering</h2>
+  <div class="cards">
+    <div class="card red">
+      <h4>Reference branch: <code>doOnError</code> sits above the layer that handles the error</h4>
+      <p><code>hermes/gh4705</code> fills the error attributes in <code>doOnError(...)</code> inside <code>OtelRequestFilter</code> (a <code>WebFilter</code>). Both exceptions are turned into JSON responses by <code>GatewayExceptionHandler</code> (<code>@RestControllerAdvice</code>) <b>below</b> the filter chain, so the chain normally completes with a 404/503 response instead of an error signal — <code>doOnError</code> would not run and the attributes would be missing. Running this test class against the branch locally could not settle it: on that older branch the OTel client rejected the collector certificate in this harness (<code>tls: unknown certificate</code>) and all four tests timed out waiting for a record. Verify with an in-process <code>WebTestClient</code> test (cheap), or set the attributes where the error is known — <code>GatewayExceptionHandler</code>, or <code>doFinally</code> reading <code>exchange.getResponse().getStatusCode()</code>.</p>
+    </div>
+    <div class="card red">
+      <h4>Two attribute families for errors</h4>
+      <p>Authentication failures already log <code>auth.error.type</code> / <code>auth.error.message</code>; #4705 adds <code>error.type</code> / <code>error.message</code> for routing failures and <code>http.response.status_code</code> next to the existing <code>service.response_code</code>. That split is defensible (auth error ≠ routing error) but it must be written down, together with the two string values <code>Service not onboarded</code> / <code>Service instance not available</code>, because dashboards will key on them.</p>
+    </div>
+    <div class="card teal">
+      <h4>Keep <code>service.response_code</code> on error records</h4>
+      <p>The tests assert <b>both</b> <code>service.response_code</code> and <code>http.response.status_code</code>. Today the record has <code>service.response_code=404</code> for an unknown service, and the open #4704 test PR (#5151) asserts exactly that for this path. The reference branch moves <code>responseCode()</code> into the <code>ON_COMPLETE</code> branch of <code>doFinally</code>, which would silently drop it on the error path and break #5151 — either keep both or update #5151 in the same change.</p>
+    </div>
+    <div class="card">
+      <h4>"A service that is down" does not return 503</h4>
+      <p>Discovery only returns UP instances, so a service whose instances are DOWN or deregistered has no route at all → 404 <code>Service not onboarded</code>, not the 503 <code>Service instance not available</code> the issue asks for. 503 only happens when the route exists and the instance fails to accept the connection. Either reword the AC to "instance unreachable" or make the error type depend on the discovery lookup (see §4).</p>
+    </div>
+    <div class="card">
+      <h4><code>user.id</code> is in the issue but has no value here</h4>
+      <p>The issue lists <code>user.id</code> among the required attributes. An unrouted request never reaches an auth filter, so no identity exists — the tests assert <code>user.id</code> absent (and also absent <code>auth.status</code>, <code>auth.service.auth.method</code>, <code>service.instance.id</code>). Confirm that anonymous/unrouted requests should stay without a user id, or extend the #4704 <code>anonymous</code> rule to routing errors.</p>
+    </div>
+  </div>
+</section>
+
+<div class="footnote">
+  Sources: issue zowe/api-layer#4705 · draft PR zowe/api-layer#5153 · reference branch <code>hermes/gh4705</code> (PR #4725, closed unmerged) ·
+  code <code>OtelRequestFilter</code>, <code>OtelRequestContext</code>, <code>RouteLocator</code>, <code>NettyRoutingFilterApiml</code>, <code>GatewayExceptionHandler</code>, <code>VirtualService</code> ·
+  local verification 2026-12-21 with otelcol-contrib v0.167.0, JDK 17, modulith (<code>-Denvironment.modulith=true -Denvironment.config=-modulith</code>) on v3.x.x @ de8d5bd5c.
+</div>
+
+</main>
+</body>
+</html>
