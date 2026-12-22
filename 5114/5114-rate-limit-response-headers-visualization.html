@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#5114 — Forward X-RateLimit-Remaining to clients</title>
+<style>
+  :root {
+    --broadcom-red: #E4002B; --broadcom-dark: #00205B; --broadcom-dark2: #001740;
+    --teal: #00A3AD; --teal-soft: #E6F7F8; --red-soft: #FDEDEF;
+    --ink: #1a1a2e; --paper: #f7f8fa; --card: #ffffff; --line: #e3e6ea;
+    --ok: #0f7b3d; --ok-bg: #E9F6EF; --no: #b3261e; --no-bg: #FDEDEF;
+    --warn: #8a6d00; --warn-bg: #FFF8E1;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.55; }
+  .hero { background: linear-gradient(135deg, var(--broadcom-dark) 0%, var(--broadcom-dark2) 60%, #000d24 100%); color: #fff; padding: 44px 6vw 36px; }
+  .hero .kicker { color: var(--teal); font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; font-size: 12px; }
+  .hero h1 { font-size: 33px; font-weight: 800; margin: 10px 0 6px; }
+  .hero h1 .accent { color: var(--broadcom-red); }
+  .hero p.sub { color: #b8c4d6; font-size: 15px; max-width: 900px; }
+  .hero .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .hero .meta div { font-size: 12.5px; color: #93a4bd; }
+  .hero .meta b { display: block; color: #fff; font-size: 13.5px; font-weight: 600; }
+  .redbar { height: 4px; background: linear-gradient(90deg, var(--broadcom-red) 0%, var(--broadcom-red) 55%, var(--teal) 55%, var(--teal) 100%); }
+  main { max-width: 1120px; margin: 0 auto; padding: 34px 4vw 70px; }
+  section { margin-bottom: 42px; }
+  h2 { font-size: 21px; color: var(--broadcom-dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 3px solid var(--broadcom-red); display: inline-block; }
+  p { margin-bottom: 10px; font-size: 14.5px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #eef1f5; padding: 1px 5px; border-radius: 4px; color: var(--broadcom-dark); }
+  .kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 26px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--teal); border-radius: 8px; padding: 10px 14px; flex: 1 1 0; min-width: 175px; }
+  .kpi b { display: block; font-size: 20px; color: var(--broadcom-dark); }
+  .kpi span { font-size: 11.5px; color: #66738a; text-transform: uppercase; letter-spacing: 0.5px; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .compare .panel { background: #0d1526; color: #dbe4f0; border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 12px; line-height: 1.65; overflow-x: auto; white-space: pre; }
+  .panel .title { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 8px; }
+  .panel .add { background: rgba(0, 163, 173, 0.22); border-left: 3px solid var(--teal); padding-left: 6px; display: block; color: #a6f2ee; }
+  .panel .miss { color: #ff9aa8; }
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .step { flex: 1 1 175px; border-radius: 8px; padding: 11px 12px; font-size: 12.3px; border: 1.5px solid var(--line); background: var(--card); }
+  .step b { display: block; font-size: 12.8px; margin-bottom: 3px; color: var(--broadcom-dark); }
+  .step .where { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: #6a7a91; word-break: break-word; }
+  .step.new { border-color: var(--broadcom-red); background: var(--red-soft); }
+  .step.new b { color: var(--broadcom-red); }
+  .step.wire { border-color: var(--teal); background: var(--teal-soft); }
+  .arrow { align-self: center; color: #9aa7b8; font-size: 17px; font-weight: 700; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--broadcom-red); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 8px; overflow: hidden; }
+  th { background: var(--broadcom-dark); color: #fff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 12px; }
+  td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.no { background: var(--no-bg); color: var(--no); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--teal-soft); color: #00686e; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.red { border-left: 5px solid var(--broadcom-red); }
+  .card.teal { border-left: 5px solid var(--teal); }
+  .card h4 { font-size: 13.5px; color: var(--broadcom-dark); margin-bottom: 5px; }
+  .card p { font-size: 13px; color: #33475f; }
+  .note { background: var(--teal-soft); border-left: 4px solid var(--teal); border-radius: 6px; padding: 10px 14px; font-size: 13px; margin-top: 12px; }
+  .footnote { font-size: 12px; color: #66738a; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 28px; }
+  @media (max-width: 820px) { .compare, .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="kicker">Zowe / api-layer · Issue #5114</div>
+  <h1>Clients cannot see how much <span class="accent">allowance</span> is left</h1>
+  <p class="sub">The limiter already builds <code style="background:#0d2040;color:#a6f2ee">X-RateLimit-Remaining</code> when it evaluates a request, but the gateway filter drops it. Admitted responses and 429 rejections look identical to requests the limiter never counted. This page shows the contract a new integration test pins, what passes and fails today, and the decisions left for engineering.</p>
+  <div class="meta">
+    <div><b>Issue</b>zowe/api-layer #5114 (open)</div>
+    <div><b>Tests</b>Draft PR #5157 · branch hermes/gh5114-tests</div>
+    <div><b>Reference impl.</b>None yet — #5105 built the header in the limiter (merged)</div>
+    <div><b>Runs in</b>CITests / CITestsModulith · modulith &amp; multi-service</div>
+  </div>
+</div>
+<div class="redbar"></div>
+
+<main>
+
+<div class="kpis">
+  <div class="kpi"><b>5 → 1</b><span>tests red → green (throwaway local patch)</span></div>
+  <div class="kpi"><b>4 3 2 1 0</b><span>observed header sequence, capacity 5</span></div>
+  <div class="kpi"><b>0</b><span>429 response carries 0 remaining</span></div>
+  <div class="kpi"><b>2</b><span>negative controls with no header</span></div>
+</div>
+
+<section>
+  <h2>1 · The change in one picture</h2>
+  <p>Actual <code>curl -sk -D -</code> output from a local modulith built at <code>de8d5bd5c</code> (v3.6.14-SNAPSHOT), configured with <code>rateLimiterCapacity: 5</code>, <code>rateLimiterTokens: 5</code>, <code>refillDuration: 1</code>, <code>servicesToLimitRequestRate: discoverableclient</code>. One cookie, six sequential <code>GET /discoverableclient/api/v1/greeting</code>.</p>
+  <div class="compare">
+    <div class="panel"><div class="title">Today — observed on v3.x.x</div>--- request 1
+HTTP/1.1 200
+<span class="miss">(no X-RateLimit-Remaining)</span>
+--- request 2
+HTTP/1.1 200
+<span class="miss">(no X-RateLimit-Remaining)</span>
+--- ...
+--- request 5
+HTTP/1.1 200
+<span class="miss">(no X-RateLimit-Remaining)</span>
+--- request 6
+HTTP/1.1 429
+<span class="miss">(no X-RateLimit-Remaining)</span>
+{ "messageNumber": "ZWESG429I", ... }</div>
+    <div class="panel"><div class="title">After #5114 — required (verified with throwaway patch)</div>--- request 1
+HTTP/1.1 200
+<span class="add">X-RateLimit-Remaining: 4</span>--- request 2
+HTTP/1.1 200
+<span class="add">X-RateLimit-Remaining: 3</span>--- request 3
+HTTP/1.1 200
+<span class="add">X-RateLimit-Remaining: 2</span>--- request 4
+HTTP/1.1 200
+<span class="add">X-RateLimit-Remaining: 1</span>--- request 5
+HTTP/1.1 200
+<span class="add">X-RateLimit-Remaining: 0</span>--- request 6
+HTTP/1.1 429
+<span class="add">X-RateLimit-Remaining: 0</span>{ "messageNumber": "ZWESG429I", ... unchanged }</div>
+  </div>
+  <div class="note"><b>What counts as "evaluated":</b> the cookie <code>apimlAuthenticationToken</code> is the caller key. No cookie → no caller key → the limiter is bypassed, and the response must carry <b>no</b> limiter header. The value is a snapshot taken when the request is evaluated, not a reservation; concurrent requests may consume tokens before the client reads it.</div>
+</section>
+
+<section>
+  <h2>2 · Where the signal is built (and where it stops)</h2>
+  <div class="flow">
+    <div class="row">
+      <div class="step"><b>1 · Request arrives</b>Cookie <code>apimlAuthenticationToken</code> is the caller key<br><span class="where">gateway-service/…/filters/KeyResolver.java</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>2 · Limiter evaluates</b><code>isAllowed(serviceId, key)</code> consumes a token and returns <code>Response</code> whose headers already contain <code>X-RateLimit-Remaining</code><br><span class="where">gateway-service/…/filters/InMemoryRateLimiter.java · CallerBucket.responseHeaders()</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>3 · The gap <span class="badge">#5114</span></b>Admitted branch calls <code>chain.filter(exchange)</code>; rejected branch calls <code>reject()</code>. Neither copies <code>response.getHeaders()</code> to <code>exchange.getResponse().getHeaders()</code><br><span class="where">gateway-service/…/filters/InMemoryRateLimiterFilterFactory.java · apply() / reject()</span></div>
+      <div class="arrow">→</div>
+      <div class="step wire"><b>4 · Observation point</b>Black-box HTTP assertions on response headers, status and body<br><span class="where">integration-tests/…/gateway/RateLimitRemainingHeaderIntegrationTest.java</span></div>
+    </div>
+  </div>
+  <p style="margin-top:12px">Everything the change needs is already produced by step 2. The implementation is a copy of the limiter response headers on both branches; the 429 status, the <code>ZWESG429I</code> message, and the existing log line must stay untouched.</p>
+</section>
+
+<section>
+  <h2>3 · Scenarios the test asserts (and today's colour)</h2>
+  <table>
+    <thead><tr><th>Scenario</th><th>Request → HTTP</th><th>Expectation</th><th>On base today</th></tr></thead>
+    <tbody>
+      <tr>
+        <td><b>Fresh caller, admitted</b></td>
+        <td class="mono">GET /discoverableclient/api/v1/greeting<br>× min(capacity, 5), one random cookie → 200</td>
+        <td><code>X-RateLimit-Remaining</code> = capacity−1, −2, … (4 3 2 1 0 at capacity 5)</td>
+        <td><span class="pill no">FAILS — header null</span></td>
+      </tr>
+      <tr>
+        <td><b>Exhausted caller, rejected</b></td>
+        <td class="mono">capacity parallel requests, then one more with same cookie → 429</td>
+        <td>Header <code>0</code>; status 429; body still <code>ZWESG429I</code> / <code>INFO</code> / same reason</td>
+        <td><span class="pill no">FAILS — header null</span></td>
+      </tr>
+      <tr>
+        <td><b>No caller key (bypass)</b></td>
+        <td class="mono">GET /discoverableclient/api/v1/greeting, no cookie → 200</td>
+        <td>No <code>X-RateLimit-Remaining</code> header</td>
+        <td><span class="pill ok">PASSES — negative control</span></td>
+      </tr>
+      <tr>
+        <td><b>Service not in limiter scope</b></td>
+        <td class="mono">GET /apicatalog/api/v1/containers with cookie → 401/200, not 429</td>
+        <td>No <code>X-RateLimit-Remaining</code> header</td>
+        <td><span class="pill ok">PASSES — negative control</span></td>
+      </tr>
+      <tr>
+        <td><b>Downstream sets its own header</b></td>
+        <td class="mono">GET /discoverableclient/api/v1/get-file with cookie → 200</td>
+        <td><code>Content-Disposition: attachment;filename=api-catalog.png</code> intact <i>and</i> <code>X-RateLimit-Remaining: capacity−1</code></td>
+        <td><span class="pill no">FAILS — header null</span></td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="note"><b>Local run (verbatim):</b> <code>11 tests completed, 9 failed</code> — 3 failing tests × 3 attempts from <code>test-retry</code>; the 2 negative controls pass. Failure messages: <code>expected: &lt;0&gt; but was: &lt;null&gt;</code> and <code>Admitted request 1 carries X-RateLimit-Remaining ==&gt; expected: not &lt;null&gt;</code>. With the throwaway local patch copying the headers: all 5 tests PASSED and curl showed <code>4 3 2 1 0</code> then 429 with <code>0</code>.</div>
+</section>
+
+<section>
+  <h2>4 · Where it runs in CI (no workflow change)</h2>
+  <div class="flow"><div class="row">
+    <div class="step"><b>PR in api-layer</b><code>integration-tests.yml</code> triggers on PR / push<br><span class="where">.github/workflows/integration-tests.yml</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>CITestsModulith / CITests</b>Gateway env already sets <code>APIML_GATEWAY_SERVICESTOLIMITREQUESTRATE: discoverableclient</code> and <code>COOKIENAMEFORRATELIMIT: apimlAuthenticationToken</code><br><span class="where">integration-tests.yml · services.apiml.env</span></div>
+    <div class="arrow">→</div>
+    <div class="step wire"><b>Gradle task</b><code>:integration-tests:runContainerModulithTests</code> (or <code>runContainerTests</code>) — <code>@RateLimitTest</code> is included on v3.x.x<br><span class="where">integration-tests/build.gradle</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Test class</b><code>RateLimitRemainingHeaderIntegrationTest</code> tagged <code>@RateLimitTest</code>, fresh random cookie per test<br><span class="where">integration-tests/src/test/java/org/zowe/apiml/functional/gateway/</span></div>
+  </div></div>
+</section>
+
+<section>
+  <h2>5 · Points to settle with engineering</h2>
+  <div class="cards">
+    <div class="card red"><h4>Downstream already sets the header</h4><p>If a service returns its own <code>X-RateLimit-Remaining</code>, does the gateway overwrite it with the limiter value or keep the service's value? The test only checks an unrelated downstream header (<code>Content-Disposition</code>) stays intact.</p></div>
+    <div class="card teal"><h4>CORS exposure</h4><p>Do cross-origin browser clients need <code>Access-Control-Expose-Headers: X-RateLimit-Remaining</code>? Out of scope in #5114 and not asserted; no CORS exposure configuration exists in gateway-service today.</p></div>
+    <div class="card"><h4>Refill and snapshot semantics</h4><p>The black-box suite cannot move the gateway clock, so the refill-after-<code>ManualTimeMeter</code> case stays with <code>InMemoryRateLimiterTest</code> / <code>InMemoryRateLimiterFilterFactoryTest</code> and lands with the implementation. This test pins the per-request snapshot and the 429 value <code>0</code>.</p></div>
+    <div class="card"><h4>Why the tests are a separate PR</h4><p>No implementation exists yet; the test PR is red on purpose (3 positive tests fail, 2 negative controls pass) and turns green once the filter copies <code>response.getHeaders()</code>. Contract verified from <code>InMemoryRateLimiter.CallerBucket.responseHeaders()</code> (already merged in #5105).</p></div>
+  </div>
+</section>
+
+<div class="footnote">Sources: issue <a href="https://github.com/zowe/api-layer/issues/5114">zowe/api-layer#5114</a> · draft PR <a href="https://github.com/zowe/api-layer/pull/5157">#5157</a> · contract from PR #5105 / <code>InMemoryRateLimiter.java</code> · local verification 2026-12-22 on <code>de8d5bd5c</code> (v3.6.14-SNAPSHOT), OpenJDK 17, modulith + discoverable-client + mock-services on this machine. After state observed with a throwaway local patch, not committed.</div>
+</main>
+</body>
+</html>
