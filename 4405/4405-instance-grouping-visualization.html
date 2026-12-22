@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#4405 — Instance grouping: routing behaviour under test</title>
+<style>
+  :root {
+    --broadcom-red: #E4002B; --broadcom-dark: #00205B; --broadcom-dark2: #001740;
+    --teal: #00A3AD; --teal-soft: #E6F7F8; --red-soft: #FDEDEF;
+    --ink: #1a1a2e; --paper: #f7f8fa; --card: #ffffff; --line: #e3e6ea;
+    --ok: #0f7b3d; --ok-bg: #E9F6EF; --no: #b3261e; --no-bg: #FDEDEF;
+    --warn: #8a6d00; --warn-bg: #FFF8E1;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.55; }
+  .hero { background: linear-gradient(135deg, var(--broadcom-dark) 0%, var(--broadcom-dark2) 60%, #000d24 100%); color: #fff; padding: 44px 6vw 36px; }
+  .hero .kicker { color: var(--teal); font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; font-size: 12px; }
+  .hero h1 { font-size: 33px; font-weight: 800; margin: 10px 0 6px; }
+  .hero h1 .accent { color: var(--broadcom-red); }
+  .hero p.sub { color: #b8c4d6; font-size: 15px; max-width: 900px; }
+  .hero .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .hero .meta div { font-size: 12.5px; color: #93a4bd; }
+  .hero .meta b { display: block; color: #fff; font-size: 13.5px; font-weight: 600; }
+  .redbar { height: 4px; background: linear-gradient(90deg, var(--broadcom-red) 0%, var(--broadcom-red) 55%, var(--teal) 55%, var(--teal) 100%); }
+  main { max-width: 1120px; margin: 0 auto; padding: 34px 4vw 70px; }
+  section { margin-bottom: 42px; }
+  h2 { font-size: 21px; color: var(--broadcom-dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 3px solid var(--broadcom-red); display: inline-block; }
+  p { margin-bottom: 10px; font-size: 14.5px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #eef1f5; padding: 1px 5px; border-radius: 4px; color: var(--broadcom-dark); }
+  .kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 30px; }
+  .kpi { flex: 1 1 200px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; }
+  .kpi .v { font-size: 22px; font-weight: 800; color: var(--broadcom-dark); }
+  .kpi .v .r { color: var(--broadcom-red); } .kpi .v .g { color: var(--ok); }
+  .kpi .l { font-size: 12px; color: #66738a; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .lane { background: #0d1526; color: #dbe4f0; border-radius: 10px; padding: 14px 16px; }
+  .lane .title { font-weight: 700; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 4px; }
+  .lane .req { font-family: var(--mono); font-size: 11.5px; color: #9fb0c8; margin-bottom: 12px; }
+  .insts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .inst { border-radius: 8px; padding: 9px 8px; text-align: center; font-size: 11.5px; border: 1.5px solid #2a3a57; color: #7d8ba3; }
+  .inst b { display: block; font-size: 13px; color: inherit; }
+  .inst .grp { font-family: var(--mono); font-size: 10.5px; }
+  .inst .hits { display: block; margin-top: 5px; font-weight: 800; font-size: 15px; }
+  .inst.hit { border-color: var(--broadcom-red); color: #ffb3c0; background: rgba(228,0,43,0.14); }
+  .inst.good { border-color: var(--teal); color: #a6f2ee; background: rgba(0,163,173,0.18); }
+  .lane .note { font-size: 12px; margin-top: 10px; color: #b8c4d6; }
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .step { flex: 1 1 175px; border-radius: 8px; padding: 11px 12px; font-size: 12.3px; border: 1.5px solid var(--line); background: var(--card); }
+  .step b { display: block; font-size: 12.8px; margin-bottom: 3px; color: var(--broadcom-dark); }
+  .step .where { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: #6a7a91; word-break: break-word; }
+  .step.new { border-color: var(--broadcom-red); background: var(--red-soft); }
+  .step.new b { color: var(--broadcom-red); }
+  .step.wire { border-color: var(--teal); background: var(--teal-soft); }
+  .step.test { border-color: var(--broadcom-red); background: #fff; border-style: dashed; }
+  .arrow { align-self: center; color: #9aa7b8; font-size: 17px; font-weight: 700; }
+  .lbl { font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: #66738a; margin: 4px 0 2px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--broadcom-red); color: #fff; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 8px; overflow: hidden; }
+  th { background: var(--broadcom-dark); color: #fff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 12px; }
+  td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  td.mono { font-family: var(--mono); font-size: 11.5px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.no { background: var(--no-bg); color: var(--no); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--teal-soft); color: #00686e; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.red { border-left: 5px solid var(--broadcom-red); }
+  .card.teal { border-left: 5px solid var(--teal); }
+  .card h4 { font-size: 13.5px; color: var(--broadcom-dark); margin-bottom: 5px; }
+  .card p { font-size: 13px; color: #33475f; margin-bottom: 6px; }
+  pre.code { background: #0d1526; color: #dbe4f0; border-radius: 8px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px; line-height: 1.6; overflow-x: auto; margin-top: 6px; }
+  pre.code .del { color: #ff9aac; } pre.code .add { color: #a6f2ee; }
+  .seq { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; font-size: 13px; align-items: center; }
+  .seq .k { font-weight: 700; color: var(--broadcom-dark); }
+  .dots { display: flex; gap: 4px; flex-wrap: wrap; }
+  .dot { width: 30px; height: 22px; border-radius: 5px; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; color: #fff; }
+  .dot.a1 { background: #00686e; } .dot.a2 { background: #00A3AD; } .dot.b1 { background: var(--broadcom-red); }
+  .footnote { font-size: 12px; color: #66738a; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 28px; }
+  @media (max-width: 820px) { .compare, .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="kicker">Zowe / api-layer · Issue #4405 · High Availability</div>
+  <h1>Group instances — <span class="accent">which instance</span> actually serves the request</h1>
+  <p class="sub">Instances of one service register a group in their metadata, and a client picks the group with <code style="background:#1c2b47;color:#a6f2ee">?apiml-group=</code>. Black-box integration tests now pin the routing behaviour that was asked for on #4682. They were run against today's base, the rebased reference implementation, and that implementation plus a one-line sticky fix.</p>
+  <div class="meta">
+    <div><b>Issue</b>zowe/api-layer #4405 (open, size/M, extender)</div>
+    <div><b>Tests</b>Draft PR #5164 · hermes/gh4405-tests</div>
+    <div><b>Reference impl.</b>#4682 (closed) · hermes/gh4405</div>
+    <div><b>Runs in</b>runContainerTests · runContainerModulithTests</div>
+  </div>
+</div>
+<div class="redbar"></div>
+
+<main>
+
+<div class="kpis">
+  <div class="kpi"><div class="v">8 tests</div><div class="l">7 routing (setup A) + 1 sticky-per-group (setup B)</div></div>
+  <div class="kpi"><div class="v"><span class="g">3</span> / <span class="r">5</span></div><div class="l">pass / fail on <code>v3.x.x</code> today (expected red)</div></div>
+  <div class="kpi"><div class="v"><span class="g">7</span> / <span class="r">1</span></div><div class="l">pass / fail with #4682 rebased: the sticky test fails</div></div>
+  <div class="kpi"><div class="v"><span class="g">8</span> / 0</div><div class="l">with #4682 + 1-line sticky fix</div></div>
+</div>
+
+<section>
+  <h2>1 · The change in one picture</h2>
+  <p>Setup A: four instances of <code>testgroupservice1</code>. Twelve requests with <code>?apiml-group=dept-a</code>. Hit counts are from the local runs.</p>
+  <div class="compare">
+    <div class="lane"><div class="title" style="color:#ff9aac">Today (v3.x.x): the parameter is ignored</div>
+      <div class="req">GET /testgroupservice1/api/v1/application/instance?apiml-group=dept-a × 12</div>
+      <div class="insts">
+        <div class="inst hit"><b>a1</b><span class="grp">dept-a</span><span class="hits">3</span></div>
+        <div class="inst hit"><b>a2</b><span class="grp">dept-a</span><span class="hits">3</span></div>
+        <div class="inst hit"><b>b1</b><span class="grp">dept-b</span><span class="hits">3</span></div>
+        <div class="inst hit"><b>u1</b><span class="grp">no group</span><span class="hits">3</span></div>
+      </div>
+      <div class="note">Round robin over all four. <code style="background:#1c2b47;color:#ffb3c0">?apiml-group=no-such-group</code> → <b>200</b>, served by any instance.</div>
+    </div>
+    <div class="lane"><div class="title" style="color:#a6f2ee">After #4405: routed within the group</div>
+      <div class="req">GET /testgroupservice1/api/v1/application/instance?apiml-group=dept-a × 12</div>
+      <div class="insts">
+        <div class="inst good"><b>a1</b><span class="grp">dept-a</span><span class="hits">✓</span></div>
+        <div class="inst good"><b>a2</b><span class="grp">dept-a</span><span class="hits">✓</span></div>
+        <div class="inst"><b>b1</b><span class="grp">dept-b</span><span class="hits">0</span></div>
+        <div class="inst"><b>u1</b><span class="grp">no group</span><span class="hits">0</span></div>
+      </div>
+      <div class="note">✓ = served requests (the test asserts both are used). Balanced inside the group. An unknown group → <b>503</b>; no parameter → all four, as today.</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>2 · Where the routing decision is made</h2>
+  <div class="flow">
+    <div class="lbl">Registration side</div>
+    <div class="row">
+      <div class="step"><b>1 · Service config</b><code>instanceGroup: dept-a</code><span class="where">onboarding-enabler-java · ApiMediationServiceConfig</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>2 · Metadata <span class="badge">#4405</span></b><code>apiml.instance.group=dept-a</code><span class="where">EurekaInstanceConfigCreator · EurekaMetadataDefinition.INSTANCE_GROUP</span></div>
+      <div class="arrow">→</div>
+      <div class="step wire"><b>3 · Discovery</b>Eureka instance metadata (the tests register it directly)<span class="where">VirtualService.addMetadata(…)</span></div>
+    </div>
+    <div class="lbl">Request side</div>
+    <div class="row">
+      <div class="step"><b>4 · Request</b><code>?apiml-group=dept-a</code> (+ optional <code>X-InstanceId</code>, JWT)<span class="where">RequestDataContext.clientRequest.url</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>5 · Filter by group <span class="badge">#4405</span></b>keep instances whose metadata matches; none → 503<span class="where">DeterministicLoadBalancer.get · getGroup / filterByGroup</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>6 · Sticky per group <span class="badge">#4405</span></b>cache key <code>lb.&lt;user&gt;:&lt;service&gt;:&lt;group&gt;</code><span class="where">processInstances · LoadBalancerCache.getKey</span></div>
+      <div class="arrow">→</div>
+      <div class="step test"><b>7 · Observed by test</b>the body <code>GET &lt;instanceId&gt;</code> names the instance that served the request<span class="where">VirtualService /application/instance</span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>3 · Scenarios the tests assert</h2>
+  <table>
+    <thead><tr><th>#</th><th>Scenario</th><th>Request</th><th>Expectation</th><th>v3.x.x today</th><th>+ #4682 rebased</th><th>+ sticky fix</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>No group</b> (control)</td><td class="mono">12 × GET</td><td>all 4 instances reached</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>2</td><td><b>Empty group</b> (control)</td><td class="mono">?apiml-group=</td><td>same as no group</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>3</td><td><b>Group A</b></td><td class="mono">?apiml-group=dept-a</td><td>only a1/a2 serve, and both are used</td><td><span class="pill no">FAIL · all 4 serve</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>4</td><td><b>Group B</b></td><td class="mono">?apiml-group=dept-b</td><td>only b1 serves</td><td><span class="pill no">FAIL · all 4 serve</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>5</td><td><b>Unknown group</b></td><td class="mono">?apiml-group=no-such-group</td><td>503, no fallback</td><td><span class="pill no">FAIL · 200</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>6</td><td><b>Group + X-InstanceId inside the group</b> (control)</td><td class="mono">dept-a + X-InstanceId: a2</td><td>200 from a2</td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>7</td><td><b>Group + X-InstanceId outside the group</b></td><td class="mono">dept-a + X-InstanceId: b1</td><td>404</td><td><span class="pill no">FAIL · 200 from b1</span></td><td><span class="pill ok">PASS</span></td><td><span class="pill ok">PASS</span></td></tr>
+      <tr><td>8</td><td><b>Sticky session per group</b> (<code>apiml.lb.type=authentication</code>)</td><td class="mono">same JWT: 12 × dept-a, then 12 × dept-b</td><td>one dept-a instance for all; dept-b → b1</td><td><span class="pill no">FAIL · dept-b instance reused</span></td><td><span class="pill no">FAIL · alternates a1/a2</span></td><td><span class="pill ok">PASS</span></td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:10px;font-size:13px;color:#4a5a72">Local run: modulith stack (gateway 10010, discovery 10011, mock z/OSMF, discoverable-client), <code>./gradlew :integration-tests:runCITests --tests "*.InstanceGroupRoutingTest"</code>. The results on the base are the first clean attempt; test-retry repeats them. Each column was run once, against its own build.</p>
+</section>
+
+<section>
+  <h2>4 · The finding: a sticky record is never created inside a group</h2>
+  <p>#4682 was written before #5132 (“establish user-based sticky routing on the first authenticated request”). The patch now conflicts in <code>DeterministicLoadBalancer</code>, and its group path still has the old fallback. When the cache is empty, it returns every instance of the group and stores nothing, so the next request is balanced again.</p>
+  <div class="seq">
+    <div class="k">v3.x.x today</div><div class="dots"><span class="dot b1">b1</span><span class="dot b1">b1</span><span class="dot b1">b1</span><span class="dot b1">b1</span><span class="dot b1">b1</span><span class="dot b1">b1</span><span style="font-size:12px;color:#66738a;margin-left:6px">dept-a requests stick to the one instance the user already has, even if it is in dept-b</span></div>
+    <div class="k">+ #4682 rebased</div><div class="dots"><span class="dot a1">a1</span><span class="dot a2">a2</span><span class="dot a1">a1</span><span class="dot a2">a2</span><span class="dot a1">a1</span><span class="dot a2">a2</span><span style="font-size:12px;color:#66738a;margin-left:6px">stays in the group but is no longer sticky</span></div>
+    <div class="k">+ 1-line fix</div><div class="dots"><span class="dot a2">a·</span><span class="dot a2">a·</span><span class="dot a2">a·</span><span class="dot a2">a·</span><span class="dot a2">a·</span><span class="dot a2">a·</span><span style="font-size:12px;color:#66738a;margin-left:6px">always the same dept-a instance; dept-b afterwards → b1 (separate record per group)</span></div>
+  </div>
+  <pre class="code">// DeterministicLoadBalancer#processInstances (group path)
+<span class="del">-    .switchIfEmpty(Flux.just(serviceInstances));</span>
+<span class="add">+    .switchIfEmpty(Flux.defer(() -&gt; chooseOne(userId, serviceInstances, group)));</span></pre>
+</section>
+
+<section>
+  <h2>5 · Where it runs in CI</h2>
+  <div class="flow"><div class="row">
+    <div class="step"><b>Integration tests workflow</b>PR / push<span class="where">.github/workflows/integration-tests.yml</span></div>
+    <div class="arrow">→</div>
+    <div class="step wire"><b>Container stack</b>Gateway + Discovery (or modulith); test runner reachable as <code>testrunner</code><span class="where">-Dtest.hostname=testrunner</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Gradle tasks</b>runContainerTests · runContainerModulithTests<span class="where">integration-tests/build.gradle</span></div>
+    <div class="arrow">→</div>
+    <div class="step test"><b>InstanceGroupRoutingTest</b><code>@GatewayTest</code> + <code>@TestsNotMeantForZowe</code> (same tags as ServiceHaModeTest)<span class="where">integration-tests/…/functional/gateway/</span></div>
+  </div></div>
+  <p style="margin-top:10px;font-size:13px;color:#4a5a72">No workflow change. The z/OS suites exclude the class through <code>TestsNotMeantForZowe</code>.</p>
+</section>
+
+<section>
+  <h2>6 · Points to settle with engineering</h2>
+  <div class="cards">
+    <div class="card red"><h4>Unknown group → 503 or 404?</h4><p>The tests follow #4682 (503 “No service instances available for group”). 404 would match the <code>X-InstanceId</code> behaviour, and the gateway retry filter treats 503 as retryable.</p></div>
+    <div class="card red"><h4>Does a group imply a sticky session?</h4><p>#4682 uses the per-user cache inside a group even without <code>apiml.lb.type=authentication</code>. That silently changes the balancing type. Test 8 pins only the <code>authentication</code> case.</p></div>
+    <div class="card teal"><h4>Is <code>apiml-group</code> forwarded downstream?</h4><p>#4682 leaves the parameter on the request, so the service receives it. Should the gateway strip it? This is not asserted yet.</p></div>
+    <div class="card teal"><h4>Query parameter or header?</h4><p>The issue asks for a URL parameter, which suits browsers and links. <code>X-InstanceId</code> is a header. Pick one convention, or support both and decide which wins.</p></div>
+    <div class="card"><h4>Reference implementation is stale</h4><p>#4682 (closed, +401/−31) is 282 commits behind <code>v3.x.x</code> and conflicts with #5132 in <code>DeterministicLoadBalancer</code>. It needs a rebase plus the sticky fix above, and its unit tests need the <code>group</code> argument (Mockito strict stubbing).</p></div>
+    <div class="card"><h4>Why the tests are a separate PR</h4><p>#5164 changes only test code and stays red on the 5 group scenarios until the feature lands. Merging it first gives the implementation a target that achmelo can read as behaviour.</p></div>
+  </div>
+</section>
+
+<div class="footnote">Sources: issue <b>#4405</b> · draft PR <b>#5164</b> (<code>InstanceGroupRoutingTest</code>, 1 file) · reference PR <b>#4682</b> / branch <code>hermes/gh4405</code> @ 9818430 · review comment on #4682 asking for integration tests (achmelo, 2026-06-11) · base <code>v3.x.x</code> @ 1d53495 · local runs 2026-12-22, JDK 17, modulith, Gradle 9.9.4.</div>
+</main>
+</body>
+</html>
