@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>#5134 — ZWEAG108E says "ZAAS is shutting down", but ZAAS keeps running</title>
+<style>
+  :root {
+    --broadcom-red: #E4002B; --broadcom-dark: #00205B; --broadcom-dark2: #001740;
+    --teal: #00A3AD; --teal-soft: #E6F7F8; --red-soft: #FDEDEF;
+    --ink: #1a1a2e; --paper: #f7f8fa; --card: #ffffff; --line: #e3e6ea;
+    --ok: #0f7b3d; --ok-bg: #E9F6EF; --no: #b3261e; --no-bg: #FDEDEF;
+    --warn: #8a6d00; --warn-bg: #FFF8E1;
+    --mono: 'SF Mono', 'Cascadia Code', Consolas, 'Liberation Mono', monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: var(--ink); background: var(--paper); line-height: 1.55; }
+  .hero { background: linear-gradient(135deg, var(--broadcom-dark) 0%, var(--broadcom-dark2) 60%, #000d24 100%); color: #fff; padding: 44px 6vw 36px; }
+  .hero .kicker { color: var(--teal); font-weight: 700; letter-spacing: 2.5px; text-transform: uppercase; font-size: 12px; }
+  .hero h1 { font-size: 31px; font-weight: 800; margin: 10px 0 6px; }
+  .hero h1 .accent { color: var(--broadcom-red); }
+  .hero p.sub { color: #b8c4d6; font-size: 15px; max-width: 940px; }
+  .hero .meta { display: flex; gap: 28px; margin-top: 20px; flex-wrap: wrap; }
+  .hero .meta div { font-size: 12.5px; color: #93a4bd; }
+  .hero .meta b { display: block; color: #fff; font-size: 13.5px; font-weight: 600; }
+  .redbar { height: 4px; background: linear-gradient(90deg, var(--broadcom-red) 0%, var(--broadcom-red) 55%, var(--teal) 55%, var(--teal) 100%); }
+  main { max-width: 1120px; margin: 0 auto; padding: 34px 4vw 70px; }
+  section { margin-bottom: 42px; }
+  h2 { font-size: 21px; color: var(--broadcom-dark); margin-bottom: 14px; padding-bottom: 8px; border-bottom: 3px solid var(--broadcom-red); display: inline-block; }
+  p { margin-bottom: 10px; font-size: 14.5px; }
+  code { font-family: var(--mono); font-size: 12.5px; background: #eef1f5; padding: 1px 5px; border-radius: 4px; color: var(--broadcom-dark); }
+  .kpis { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 30px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; flex: 1 1 200px; }
+  .kpi b { display: block; font-size: 22px; color: var(--broadcom-dark); }
+  .kpi span { font-size: 12px; color: #5a6b82; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .compare .panel { background: #0d1526; color: #dbe4f0; border-radius: 10px; padding: 14px 16px; font-family: var(--mono); font-size: 11.8px; line-height: 1.65; overflow-x: auto; }
+  .panel .title { font-family: -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; font-size: 12px; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 8px; }
+  .panel .k { color: #7f93b2; }
+  .panel .add { background: rgba(0, 163, 173, 0.22); border-left: 3px solid var(--teal); padding-left: 6px; display: block; color: #a6f2ee; }
+  .panel .del { background: rgba(228, 0, 43, 0.22); border-left: 3px solid var(--broadcom-red); padding-left: 6px; display: block; color: #ffb3c0; }
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .step { flex: 1 1 165px; border-radius: 8px; padding: 11px 12px; font-size: 12.3px; border: 1.5px solid var(--line); background: var(--card); }
+  .step b { display: block; font-size: 12.8px; margin-bottom: 3px; color: var(--broadcom-dark); }
+  .step .where { display: block; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: #6a7a91; word-break: break-word; }
+  .step.new { border-color: var(--broadcom-red); background: var(--red-soft); }
+  .step.new b { color: var(--broadcom-red); }
+  .step.wire { border-color: var(--teal); background: var(--teal-soft); }
+  .step.dark { border-color: var(--broadcom-dark); }
+  .arrow { align-self: center; color: #9aa7b8; font-size: 17px; font-weight: 700; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: var(--broadcom-red); color: #fff; }
+  .timeline { position: relative; margin: 6px 0 4px; padding: 0 0 0 4px; }
+  .tl { display: grid; grid-template-columns: 120px 1fr; gap: 12px; padding: 9px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .tl .t { font-family: var(--mono); font-weight: 700; color: var(--broadcom-dark); font-size: 12px; }
+  .tl.bad .t { color: var(--broadcom-red); }
+  .tl.good .t { color: var(--ok); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--card); border-radius: 8px; overflow: hidden; }
+  th { background: var(--broadcom-dark); color: #fff; text-align: left; padding: 8px 10px; font-weight: 600; font-size: 12px; }
+  td { padding: 8px 10px; border-top: 1px solid var(--line); vertical-align: top; }
+  tr:nth-child(even) td { background: #fbfcfd; }
+  td.mono { font-family: var(--mono); font-size: 11.3px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); }
+  .pill.no { background: var(--no-bg); color: var(--no); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.info { background: var(--teal-soft); color: #00686e; }
+  .note { font-size: 12.5px; color: #4a5a70; margin-top: 8px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card.red { border-left: 5px solid var(--broadcom-red); }
+  .card.teal { border-left: 5px solid var(--teal); }
+  .card.warn { border-left: 5px solid #e0b000; }
+  .card h4 { font-size: 13.5px; color: var(--broadcom-dark); margin-bottom: 5px; }
+  .card p { font-size: 13px; color: #33475f; margin-bottom: 4px; }
+  .footnote { font-size: 12px; color: #66738a; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 28px; }
+  @media (max-width: 820px) { .compare, .cards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="kicker">Zowe / api-layer · Issue #5134 · bug + docs</div>
+  <h1>ZWEAG108E says <span class="accent">"ZAAS is shutting down"</span> — ZAAS keeps running</h1>
+  <p class="sub">When z/OSMF is the authentication provider and the z/OSMF instance never shows up in Discovery, ZAAS logs ZWEAG108E one minute after it starts waiting. Nothing stops ZAAS afterwards. The catalog entry also tells operators to tune <code style="background:#1b2b4a;color:#cfe3ff">jwtInitializerTimeout</code>, which nothing has read on V3. This page shows the observed behaviour, the proposed tests, and what is left to decide.</p>
+  <div class="meta">
+    <div><b>Issue</b>zowe/api-layer #5134 (open) · docs-site #5219</div>
+    <div><b>Tests</b>Draft PR #5181 · hermes/gh5134-tests</div>
+    <div><b>Fix</b>Catalog only: <code style="background:#1b2b4a;color:#cfe3ff">zaas-log-messages.yml</code></div>
+    <div><b>Runs in</b>New job ZosmfUnavailableStartupTest · ~5 min</div>
+  </div>
+</div>
+<div class="redbar"></div>
+
+<main>
+
+<div class="kpis">
+  <div class="kpi"><b>14 tests</b><span>4 controls · 4 log-text · 6 catalog (2 jars × 3)</span></div>
+  <div class="kpi"><b>10 red / 4 green</b><span>on <code>v3.x.x</code> today (09b936e), local run</span></div>
+  <div class="kpi"><b>14 / 14 green</b><span>with the catalog text proposed in #5134 (throwaway patch)</span></div>
+  <div class="kpi"><b>2 deployment modes</b><span>standalone <code>zaas-package</code> + <code>apiml</code> modulith</span></div>
+</div>
+
+<section>
+  <h2>1 · The change in one picture</h2>
+  <p>The log line is real output from the local run (modulith, z/OSMF service ID <code>gh5134missingzosmf</code>). Thirty seconds after it, <code>/application/health</code> still answers and the java process is alive.</p>
+  <div class="compare">
+    <div class="panel"><div class="title" style="color:#ff8fa3">Today — observed</div>
+<span class="k">13:27:14.471 &lt;ZWEAGW1:Timer-0&gt; ERROR (JwtSecurity)</span>
+ZWEAG108E z/OSMF instance 'gh5134missingzosmf'
+not found or incorrectly configured.
+<span class="del">ZAAS is shutting down.</span>
+<span class="k">13:27:45 GET /application/health → answers, pid alive</span>
+<br>
+<span class="k">reason:</span> The ZAAS could not find the z/OSMF instance
+from the Discovery Service or it could not communicate…<br>
+<span class="k">action:</span> Ensure that the z/OSMF instance is configured…
+<span class="del">The default timeout is 5 minutes. On a slower system, add
+components.zaas.apiml.security.jwtInitializerTimeout…</span>
+    </div>
+    <div class="panel"><div class="title" style="color:#7fe3dc">After #5134 — required</div>
+<span class="k">… &lt;Timer-0&gt; ERROR (JwtSecurity)</span>
+ZWEAG108E z/OSMF instance 'gh5134missingzosmf'
+not found or incorrectly configured.
+<span class="add">(no shutdown claim — key and number unchanged)</span>
+<span class="k">ZAAS keeps running (unchanged behaviour)</span>
+<br>
+<span class="k">reason:</span> … <span class="add">The message is logged one minute after ZAAS
+starts if the z/OSMF instance is still unavailable.
+ZAAS continues to run.</span>
+<span class="k">action:</span> <span class="add">Verify z/OSMF answers /zosmf/info.
+Verify it is registered in Discovery with status UP.
+Verify host/port in zowe.yaml and that API ML trusts
+the z/OSMF certificate.</span>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>2 · Where the message comes from</h2>
+  <div class="flow">
+    <div class="row">
+      <div class="step dark"><b>1 · Startup</b><code>@PostConstruct loadAppropriateJwtKeyOrFail()</code><span class="where">zaas-service/…/JwtSecurity.java L123</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>2 · Producer UNKNOWN</b>provider <code>zosmf</code>, z/OSMF not in Discovery → wait<span class="where">actualJwtProducer() L158</span></div>
+      <div class="arrow">→</div>
+      <div class="step"><b>3 · Listener + one-shot Timer</b>Eureka cache listener; <code>new Timer()</code>, fixed <code>Duration.ofMinutes(1)</code><span class="where">validateInitializationWhenZosmfIsAvailable() L351–367</span></div>
+      <div class="arrow">→</div>
+      <div class="step new"><b>4 · Timer fires <span class="badge">#5134</span></b>logs ZWEAG713E (events) + ZWEAG108E — and returns. No exit.<span class="where">JwtSecurity.java L363 · zaas-log-messages.yml L144–149</span></div>
+    </div>
+  </div>
+  <div class="timeline" style="margin-top:16px">
+    <div class="tl"><div class="t">t = 0</div><div>start.sh launches the JVM (test: <code>13:25:25</code> modulith, <code>13:27:45</code> standalone).</div></div>
+    <div class="tl"><div class="t">t ≈ 50 s</div><div>Context up; <code>ZWEAG181W z/OSMF service 'gh5134missingzosmf' is either not registered or not online yet.</code></div></div>
+    <div class="tl bad"><div class="t">t ≈ 70–110 s</div><div>One minute after JwtSecurity starts waiting: <b>ZWEAG713E</b> (event list) + <b>ZWEAG108E … ZAAS is shutting down.</b></div></div>
+    <div class="tl good"><div class="t">+30 s</div><div>Health endpoint still answers, java process alive. Both modes. This is the claim the issue makes, confirmed black-box.</div></div>
+  </div>
+  <p class="note"><b>History:</b> the <code>System.exit(1)</code> after ZWEAG108E was removed in #3068 (Zowe 2.12.0, Sep 2023). V3 ZAAS (#3568, Zowe 3.0.0) hard-codes one minute; the unused <code>@Value jwtInitializerTimeout</code> field was deleted in #5015 (v3.6.0). The text has been wrong since 2.12.0 and the action advice since 3.0.0.</p>
+</section>
+
+<section>
+  <h2>3 · Scenarios the tests assert (and today's colour)</h2>
+  <table>
+    <thead><tr><th>Test</th><th>Setup → observation</th><th>Expectation</th><th>On v3.x.x today</th></tr></thead>
+    <tbody>
+      <tr><td><b>ZWEAG108E is logged</b><br><span class="note">standalone + modulith</span></td>
+          <td class="mono">start.sh, provider=zosmf, serviceId=gh5134missingzosmf → stdout</td>
+          <td>ZWEAG108E appears with <code>'gh5134missingzosmf'</code> within 5 min</td>
+          <td><span class="pill ok">PASSES (control)</span></td></tr>
+      <tr><td><b>ZAAS keeps running</b><br><span class="note">standalone + modulith</span></td>
+          <td class="mono">30 s after ZWEAG108E → GET /application/health, pid alive</td>
+          <td>Health answers, java process alive</td>
+          <td><span class="pill ok">PASSES (control)</span></td></tr>
+      <tr><td><b>No shutdown claim</b><br><span class="note">standalone + modulith</span></td>
+          <td class="mono">logged ZWEAG108E text</td>
+          <td>Does not contain "shutting down"</td>
+          <td><span class="pill no">FAILS — "ZAAS is shutting down."</span></td></tr>
+      <tr><td><b>Proposed text</b><br><span class="note">standalone + modulith</span></td>
+          <td class="mono">logged ZWEAG108E text</td>
+          <td>Equals <code>z/OSMF instance '%s' not found or incorrectly configured.</code></td>
+          <td><span class="pill no">FAILS</span></td></tr>
+      <tr><td><b>Reason</b><br><span class="note">zaas-service-lite.jar + apiml-lite.jar</span></td>
+          <td class="mono">zaas-log-messages.yml inside the built jar</td>
+          <td>Says "one minute" and "continues to run"</td>
+          <td><span class="pill no">FAILS</span></td></tr>
+      <tr><td><b>No dead advice</b><br><span class="note">both jars</span></td>
+          <td class="mono">catalog action</td>
+          <td>No <code>jwtInitializerTimeout</code>, no "5 minutes"</td>
+          <td><span class="pill no">FAILS</span></td></tr>
+      <tr><td><b>Useful checks</b><br><span class="note">both jars</span></td>
+          <td class="mono">catalog action</td>
+          <td>Mentions <code>/zosmf/info</code>, status UP, <code>zowe.yaml</code>, certificate</td>
+          <td><span class="pill no">FAILS</span></td></tr>
+    </tbody>
+  </table>
+  <p class="note">Local run on 2026-12-28, JDK 17, retries off: <b>14 tests, 10 failed</b> on base. With the catalog entry proposed in #5134 applied as a throwaway patch and the jars rebuilt: <b>14 tests, 0 failed</b>. The patch is not in the PR.</p>
+</section>
+
+<section>
+  <h2>4 · Where the text goes after the fix</h2>
+  <div class="flow"><div class="row">
+    <div class="step new"><b>Catalog <span class="badge">fix here</span></b>ZWEAG108 entry; also the test copy<span class="where">zaas-service/src/main/resources/zaas-log-messages.yml · src/test/resources/zaas-messages.yml</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Shipped jars</b>standalone ZAAS and the modulith (nested <code>zaas-service-*.jar</code>)<span class="where">zaas-service-lite.jar · apiml-lite.jar</span></div>
+    <div class="arrow">→</div>
+    <div class="step wire"><b>Docs generator</b>error-code page regenerated from the catalog<span class="where">docs-site: troubleshoot-apiml-error-codes.md ### ZWEAG108E</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>docs-site #5219</b>remove interim note, check hand edits weren't reverted<span class="where">heading stays ZWEAG108E (type stays ERROR)</span></div>
+  </div></div>
+</section>
+
+<section>
+  <h2>5 · Where it runs in CI</h2>
+  <div class="flow"><div class="row">
+    <div class="step"><b>Workflow (new)</b>pull_request to v3.x.x + dispatch<span class="where">.github/workflows/zosmf-unavailable-startup-test.yml</span></div>
+    <div class="arrow">→</div>
+    <div class="step wire"><b>Build</b><code>./gradlew clean build -x test …</code>, no containers<span class="where">same shape as infinispan-jgroup-stability-test.yml</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Task (new)</b><code>runZosmfUnavailableStartupTest</code>; tag excluded from all 10 broad suites<span class="where">integration-tests/build.gradle</span></div>
+    <div class="arrow">→</div>
+    <div class="step"><b>Test class</b>starts its own ZAAS via <code>start.sh</code> on 18010/18023<span class="where">functional/zaas/ZosmfUnavailableStartupTest.java</span></div>
+  </div></div>
+  <p class="note">Why a new job: the shared CI stack always has <code>mockzosmf</code> registered, so ZWEAG108E never fires there. The test needs its own ZAAS with a z/OSMF ID that never registers, like the JGroup stability test does for Infinispan.</p>
+</section>
+
+<section>
+  <h2>6 · Points to settle with engineering</h2>
+  <div class="cards">
+    <div class="card red"><h4>"Continues to run" — but not unconditionally</h4>
+      <p>If z/OSMF registers <i>later</i> and JWT validation against it fails, the Eureka listener logs ZWEAG713E and calls <code>System.exit(1) // TODO remove</code> (JwtSecurity.java L409). The reason text should say ZWEAG108E itself does not stop ZAAS, not that ZAAS can never stop.</p></div>
+    <div class="card teal"><h4>Pin the exact text, or only "no shutdown"?</h4>
+      <p>One test pins the exact text from the issue; another only bans "shutting down". If the wording changes in review, only the exact-text test needs an edit.</p></div>
+    <div class="card warn"><h4>Dead config stays mapped (separate issue?)</h4>
+      <p><code>jwtInitializerTimeout</code> is still passed as <code>-D</code> by <code>zaas-package</code> start.sh L216 and <code>apiml-package</code> start.sh L373, and declared in <code>zaas-config.json</code> L287, <code>apiml-config.json</code> L607, <code>gateway-config.json</code> L468. Nothing reads it on V3. Suggested: separate cleanup issue, not this fix.</p></div>
+    <div class="card warn"><h4>V2 and v4 scope</h4>
+      <p><b>v2.x.x:</b> the gateway catalog says "<i>Gateway</i> is shutting down", also untrue, but there the timeout <i>is</i> read (default 5 min), so on V2 only the text changes and the timeout advice stays. <b>v4.x.x:</b> same catalog text; forward-port the fix; the standalone-ZAAS test case goes away with the multi-service packages.</p></div>
+    <div class="card"><h4>Why the catalog is read from the jar</h4>
+      <p>Reason and action are never logged. Reading <code>zaas-log-messages.yml</code> from the built jars tests what ships in both modes and what the docs page is generated from, without needing a docs build.</p></div>
+    <div class="card"><h4>Side observation: failed startup lingers</h4>
+      <p>In a first run with a wrong config (native authorization off z/OS), the context failed at 13:21:05, yet the JVM was still alive to log ZWEAG108E at 13:22:02: the non-daemon <code>new Timer()</code> keeps the process alive. Not part of #5134; worth a look by whoever touches this class.</p></div>
+  </div>
+</section>
+
+<div class="footnote">Sources: zowe/api-layer #5134 · zowe/docs-site #5219 · draft PR #5181 · code at <code>origin/v3.x.x</code> 09b936e (JwtSecurity.java L351–367, L363, L409; zaas-log-messages.yml L144–149) · history: #3068 (e988df330, Zowe 2.12.0), #3568 (495360477, Zowe 3.0.0), #5015 (ce5eb5bc2, v3.6.0) · local verification 2026-12-28, OpenJDK 17, Gradle retries off, standalone ZAAS port 18023, modulith 18010.</div>
+</main>
+</body>
+</html>

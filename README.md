@@ -12,5 +12,6 @@ never merges into `v3.x.x`.
 | [#5113 — rate-limiter bucket eviction](https://github.com/zowe/api-layer/issues/5113) | `5113/5113-rate-limiter-bucket-eviction-visualization.html`, `5113/5113-rate-limiter-bucket-eviction-visualization.png` |
 | [#4705 — OTel log signal for unrouted requests](https://github.com/zowe/api-layer/issues/4705) | `4705/4705-unrouted-otel-log-visualization.html`, `4705/4705-unrouted-otel-log-visualization.png` |
 | [#5158 — API Catalog fetches API docs with the user's token](https://github.com/zowe/api-layer/issues/5158) | `5158/5158-catalog-apidoc-user-token-visualization.html`, `5158/5158-catalog-apidoc-user-token-visualization.png` |
+| [#5134 — ZWEAG108E says ZAAS is shutting down, but ZAAS keeps running](https://github.com/zowe/api-layer/issues/5134) | `5134/5134-zweag108e-shutdown-message-visualization.html`, `5134/5134-zweag108e-shutdown-message-visualization.png` |
 
 Open the `.html` locally in a browser (self-contained, no external assets).
