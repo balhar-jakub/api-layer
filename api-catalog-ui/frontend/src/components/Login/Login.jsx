@@ -82,7 +82,6 @@ function Login(props) {
         let isSuspended;
         let invalidCredentials;
         if (error?.messageNumber && error?.messageType && error?.messageContent) {
-            messageText = `(${error.messageNumber}) ${error.messageContent}`;
             const filter = errorMessages.messages.filter(
                 (x) => x.messageKey != null && x.messageKey === error.messageNumber
             );
@@ -90,14 +89,13 @@ function Login(props) {
             isSuspended = error.messageNumber === 'ZWEAT414E';
             invalidCredentials = filter[0]?.messageKey === 'ZWEAS120E';
             if (filter.length !== 0) {
-                if (invalidCredentials || filter[0].messageKey === 'ZWEAT412E') {
+                if (invalidCredentials || filter[0].messageKey === 'ZWEAT412E' || invalidNewPassword || isSuspended) {
                     messageText = `${filter[0].messageText}`;
                 } else {
                     messageText = `(${error.messageNumber}) ${filter[0].messageText}`;
                 }
-            }
-            if (invalidNewPassword || isSuspended) {
-                messageText = `${filter[0].messageText}`;
+            } else {
+                messageText = `(${error.messageNumber}) An unexpected error occurred.`;
             }
         } else if (error?.status === 401 && authentication.sessionOn) {
             messageText = `(${errorMessages.messages[0].messageKey}) ${errorMessages.messages[0].messageText}`;
@@ -139,7 +137,6 @@ function Login(props) {
             setOidcProviderLoadingStarted(true);
             fetch(`${getBaseUrl()}/oidc/provider`).then(resp =>
                 resp.json().then(json => {
-                    console.log('json')
                     setOidcProviders(json)
                     return json
                 })
@@ -164,7 +161,7 @@ function Login(props) {
                         <Card variant="outlined">
                             <CardContent className="cardTitle">
                                 <div className="susp-acc">
-                                    <WarningIcon style={{ color: '#de1b1b' }} fontSize="medium" />
+                                    <WarningIcon style={{ color: 'var(--apiml-danger)' }} fontSize="medium" />
                                     <Typography className="susp-msg" variant="h6">
                                         {errorData.messageText}
                                     </Typography>
@@ -227,7 +224,7 @@ function Login(props) {
                             !authentication.expiredWarning && (
                                 <div id="error-message">
                                     <div id="warn-first-line">
-                                        <WarningIcon style={{ color: '#de1b1b' }} size="2rem" />
+                                        <WarningIcon style={{ color: 'var(--apiml-danger)' }} size="2rem" />
                                         <Typography className="susp-msg" variant="body1">
                                             {errorData.messageText}
                                         </Typography>
@@ -248,7 +245,7 @@ function Login(props) {
                             authentication.expiredWarning && (
                                 <div id="warn-message">
                                     <div id="warn-first-line">
-                                        <WarningIcon style={{ color: '#de1b1b' }} size="2rem" />
+                                        <WarningIcon style={{ color: 'var(--apiml-danger)' }} size="2rem" />
                                         <Typography className="susp-msg" variant="body1">
                                             Password Expired
                                         </Typography>

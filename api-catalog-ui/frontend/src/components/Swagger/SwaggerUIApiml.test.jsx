@@ -11,11 +11,52 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { shallow } from 'enzyme';
 import { describe, expect, it, jest } from '@jest/globals';
+import { render, screen, waitFor } from '@testing-library/react';
 import SwaggerUIApiml from "./SwaggerUIApiml";
 
 describe('>>> Swagger component tests', () => {
     afterEach(() => {
         document.body.innerHTML = '';
+    });
+
+    it('expands and scrolls to the selected HTTP method at a shared path', async () => {
+        const path = '/tokens/{id}';
+        const service = {
+            serviceId: 'gateway',
+            baseUrl: 'https://gateway.example/',
+            apis: { default: { apiId: 'gateway' } },
+            apiDoc: JSON.stringify({
+                openapi: '3.0.0',
+                info: { title: 'Gateway', version: '1' },
+                paths: {
+                    [path]: {
+                        get: { description: 'Read details for the token', responses: { 200: { description: 'OK' } } },
+                        delete: { description: 'Evict the expired token', responses: { 204: { description: 'Removed' } } },
+                    },
+                },
+            }),
+        };
+        const scrollIntoView = jest.fn();
+        const originalScroll = Element.prototype.scrollIntoView;
+        Element.prototype.scrollIntoView = scrollIntoView;
+        try {
+            const { container, rerender } = render(
+                <SwaggerUIApiml service={service} operationMethod="delete" operationPath={path} />
+            );
+            await screen.findByText('Evict the expired token');
+            const selected = container.querySelector('.opblock-delete');
+            expect(selected.querySelector('.opblock-summary-control').getAttribute('aria-expanded')).toBe('true');
+            expect(container.querySelector('.opblock-get .opblock-summary-control').getAttribute('aria-expanded')).toBe('false');
+            await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
+            expect(scrollIntoView.mock.contexts[0]).toBe(selected);
+
+            const updatedService = { ...service, baseUrl: 'https://updated-gateway.example/' };
+            rerender(<SwaggerUIApiml service={updatedService} operationMethod="delete" operationPath={path} />);
+            expect(screen.getByText(updatedService.baseUrl)).toBeTruthy();
+            expect(container.querySelector('.opblock-delete')).toBe(selected);
+        } finally {
+            Element.prototype.scrollIntoView = originalScroll;
+        }
     });
 
     it('should not render swagger if apiDoc is null', () => {
@@ -286,6 +327,271 @@ describe('>>> Swagger component tests', () => {
         const swaggerDiv = wrapper.find('#swaggerContainer');
 
         expect(swaggerDiv).toBeDefined();
+    });
+
+    it('should not call a service broken while its API document is still on its way', () => {
+        // The service is shown out of the catalog as soon as it is opened, before its own answer arrives, and
+        // until then it carries no document. Saying it could not be retrieved would accuse a service that is well.
+        const withoutDocument = { serviceId: 'testservice', title: 'Service', apis: [] };
+
+        const wrapper = shallow(<SwaggerUIApiml service={withoutDocument} serviceFetching />);
+
+        expect(wrapper.find('ApiDocErrorPanel').exists()).toEqual(false);
+    });
+
+    it('should report a document that is missing once it has been asked for', () => {
+        const withoutDocument = { serviceId: 'testservice', title: 'Service', apis: [] };
+
+        const wrapper = shallow(<SwaggerUIApiml service={withoutDocument} serviceFetching={false} />);
+
+        expect(wrapper.find('ApiDocErrorPanel').exists()).toEqual(true);
+    });
+
+    it('should start Swagger UI filtered on what the service was found by', () => {
+        // The service was found by one of its endpoints: Swagger UI opens on that endpoint rather than at the
+        // top of a document that can hold hundreds of operations.
+        const withDocument = {
+            serviceId: 'testservice',
+            title: 'Service',
+            apiDoc: JSON.stringify({
+                openapi: '3.0.0',
+                paths: { '/certificates': { post: { summary: 'Uploads a certificate' } } },
+            }),
+            apis: [],
+        };
+
+        const wrapper = shallow(<SwaggerUIApiml service={withDocument} filterText="certificates" />);
+
+        expect(wrapper.state('swaggerProps').filter).toEqual('certificates');
+    });
+
+    it('should not filter a document whose operations say nothing of what was searched for', () => {
+        // A service is often found by what it registered - its name, its description - and those words need not
+        // be in any of its operations. Filtering on them would hide every operation and leave the document
+        // looking as if the service offered nothing.
+        const withDocument = {
+            serviceId: 'testservice',
+            title: 'Certificates Service',
+            description: 'Looks after certificates',
+            apiDoc: JSON.stringify({
+                openapi: '3.0.0',
+                paths: { '/greetings': { get: { summary: 'Returns a greeting' } } },
+            }),
+            apis: [],
+        };
+
+        const wrapper = shallow(<SwaggerUIApiml service={withDocument} filterText="certificates" />);
+
+        expect(wrapper.state('swaggerProps').filter).toEqual(true);
+    });
+
+    it('should leave the filter box empty when the service was opened directly', () => {
+        const withDocument = {
+            serviceId: 'testservice',
+            title: 'Service',
+            apiDoc: JSON.stringify({ openapi: '3.0.0', paths: {} }),
+            apis: [],
+        };
+
+        const wrapper = shallow(<SwaggerUIApiml service={withDocument} filterText="" />);
+
+        expect(wrapper.state('swaggerProps').filter).toEqual(true);
+    });
+
+    it('should leave the filter box empty for a versioned document, which is not the one the Catalog searched', () => {
+        const serviceWithVersions = {
+            serviceId: 'testservice',
+            title: 'Service',
+            apiDoc: JSON.stringify({
+                openapi: '3.0.0',
+                paths: { '/certificates': { post: { summary: 'Uploads a certificate' } } },
+            }),
+            apis: { '0': { apiId: 'enabler' } },
+        };
+
+        const wrapper = shallow(
+            <SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" filterText="certificates" />
+        );
+
+        expect(wrapper.state('swaggerProps').filter).toEqual(true);
+    });
+
+    /**
+     * The values the rendered tree hands to its context providers.
+     */
+    function providedValues(element, found = []) {
+        if (Array.isArray(element)) {
+            element.forEach((child) => providedValues(child, found));
+        } else if (element && typeof element === 'object') {
+            if (element.type?.$$typeof === Symbol.for('react.provider')) {
+                found.push(element.props.value);
+            }
+            providedValues(element.props?.children, found);
+        }
+        return found;
+    }
+
+    it('should keep the value the operations read while the service, version and tiles are the same', () => {
+        // Swagger UI renders a component for every operation, and each reads the service, the version and the
+        // tiles from the context. The default document is polled every thirty seconds, so a value made afresh on
+        // every render would re-render every operation although nothing it shows has changed.
+        const service = {
+            serviceId: 'gateway',
+            title: 'Gateway',
+            apiDoc: JSON.stringify({ openapi: '3.0.0', paths: {} }),
+            apis: [],
+        };
+        const tiles = [{ id: 'gateway' }];
+        const wrapper = shallow(<SwaggerUIApiml service={service} tiles={tiles} />);
+        const shown = providedValues(wrapper.getElement());
+
+        expect(shown).toHaveLength(1);
+        expect(shown[0].service).toBe(service);
+        expect(shown[0].tiles).toBe(tiles);
+
+        wrapper.setProps({ serviceFetching: false });
+        const polled = providedValues(wrapper.getElement());
+
+        expect(polled[0]).toBe(shown[0]);
+
+        // Another answer from the Catalog is another service object, and the operations have to see it.
+        const refreshed = { ...service };
+        wrapper.setProps({ service: refreshed });
+        const updated = providedValues(wrapper.getElement());
+
+        expect(updated[0]).not.toBe(shown[0]);
+        expect(updated[0].service).toBe(refreshed);
+        expect(updated[0].tiles).toBe(tiles);
+    });
+
+    describe('when the selected version fails to load', () => {
+        const serviceWithVersions = {
+            serviceId: 'testservice',
+            title: 'Spring Boot Enabler Service',
+            status: 'UP',
+            basePath: '/enabler/api/v1',
+            apiDoc: JSON.stringify({ openapi: '3.0.0', servers: [{ url: 'https://bad.com/enabler/api/v1' }] }),
+            apis: [{ default: { apiId: 'enabler' } }],
+            defaultApiVersion: 0,
+        };
+
+        const failedResponse = (body) => ({ ok: false, status: 404, text: body });
+
+        /**
+         * Swagger UI reports the outcome of fetching the API document through the loading status of the
+         * specification, and runs the response interceptor for Try it out calls as well. A failure of the document
+         * is therefore the two together: a body that came back with an error, and a specification that failed.
+         */
+        const specOf = (wrapper, load) => wrapper.instance().customPlugins(load)().statePlugins.spec;
+
+        // What one fetch of a document holds: the interceptor it was given, and the number it was made under.
+        const fetchOf = (wrapper) => ({ props: wrapper.state('swaggerProps'), load: wrapper.instance().currentLoad });
+
+        const answerWith = (wrapper, fetch, body) => {
+            fetch.props.responseInterceptor(failedResponse(body));
+            specOf(wrapper, fetch.load).wrapActions.updateLoadingStatus(() => {})('failed');
+            wrapper.update();
+        };
+
+        const failToLoad = (wrapper, body) => answerWith(wrapper, fetchOf(wrapper), body);
+
+        it('should show the explanation the Catalog returned instead of the Swagger UI error', () => {
+            const wrapper = shallow(<SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" />);
+
+            failToLoad(
+                wrapper,
+                JSON.stringify({
+                    messages: [
+                        {
+                            messageNumber: 'ZWEAC110W',
+                            messageContent: 'Its documentation URL is not accepted',
+                            messageReason: 'The address is not one the API Catalog may fetch from',
+                            messageAction: 'Correct the swaggerUrl',
+                            messageInstanceId: 'b4a1',
+                        },
+                    ],
+                })
+            );
+
+            const panel = wrapper.find('ApiDocErrorPanel');
+            expect(panel.exists()).toEqual(true);
+            expect(panel.prop('apiDocError').messageNumber).toEqual('ZWEAC110W');
+            expect(wrapper.find('#swaggerContainer').exists()).toEqual(false);
+        });
+
+        it('should still report a failure when the body carries no explanation', () => {
+            const wrapper = shallow(<SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" />);
+
+            failToLoad(wrapper, '<html>Gateway timeout</html>');
+
+            const panel = wrapper.find('ApiDocErrorPanel');
+            expect(panel.exists()).toEqual(true);
+            expect(panel.prop('apiDocError')).toBeFalsy();
+        });
+
+        it('should not let the version left behind take the one on screen off it', () => {
+            const wrapper = shallow(<SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" />);
+            const leftBehind = fetchOf(wrapper);
+
+            wrapper.setProps({ selectedVersion: '1' });
+            answerWith(wrapper, leftBehind, '{"messages":[{"messageContent":"too late"}]}');
+
+            expect(wrapper.find('ApiDocErrorPanel').exists()).toEqual(false);
+            expect(wrapper.find('#swaggerContainer').exists()).toEqual(true);
+        });
+
+        it('should not let the first fetch of a version answer for the second one', () => {
+            const wrapper = shallow(<SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" />);
+            const firstFetch = fetchOf(wrapper);
+
+            // Away and back again: the same version, asked for a second time, is a fetch of its own.
+            wrapper.setProps({ selectedVersion: '1' });
+            wrapper.setProps({ selectedVersion: '0' });
+            answerWith(wrapper, firstFetch, '{"messages":[{"messageContent":"too late"}]}');
+
+            expect(wrapper.find('ApiDocErrorPanel').exists()).toEqual(false);
+            expect(wrapper.find('#swaggerContainer').exists()).toEqual(true);
+        });
+
+        it('should still explain the failure of a version polled over while it was being fetched', () => {
+            const wrapper = shallow(<SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" />);
+            const inFlight = fetchOf(wrapper);
+
+            // The Catalog polls the default document of every service on screen every thirty seconds, which
+            // lands here while the selected version is still being fetched. It is still the fetch the user is
+            // waiting for, so its answer is still the one to explain.
+            wrapper.setProps({ service: { ...serviceWithVersions, apiDoc: JSON.stringify({ openapi: '3.0.1' }) } });
+
+            answerWith(
+                wrapper,
+                inFlight,
+                JSON.stringify({ messages: [{ messageNumber: 'ZWEAC108W', messageContent: 'not reachable' }] })
+            );
+
+            const panel = wrapper.find('ApiDocErrorPanel');
+            expect(panel.exists()).toEqual(true);
+            expect(panel.prop('apiDocError').messageNumber).toEqual('ZWEAC108W');
+        });
+
+        it('should keep the documentation on screen when a Try it out call is answered with an error', () => {
+            const wrapper = shallow(<SwaggerUIApiml service={serviceWithVersions} selectedVersion="0" />);
+
+            // The same interceptor runs for Try it out, where a 400 is the answer the user asked for. Only the
+            // document failing to load may take the documentation off the screen.
+            wrapper.state('swaggerProps').responseInterceptor(failedResponse('{"error":"bad request"}'));
+            wrapper.update();
+
+            expect(wrapper.find('ApiDocErrorPanel').exists()).toEqual(false);
+            expect(wrapper.find('#swaggerContainer').exists()).toEqual(true);
+        });
+
+        it('should not let a failed default document hide a version that loads', () => {
+            const brokenDefault = { ...serviceWithVersions, apiDoc: null, apiDocErrorMessage: 'default is broken' };
+            const wrapper = shallow(<SwaggerUIApiml service={brokenDefault} selectedVersion="0" />);
+
+            expect(wrapper.find('ApiDocErrorPanel').exists()).toEqual(false);
+            expect(wrapper.find('#swaggerContainer').exists()).toEqual(true);
+        });
     });
 
     it('should not create element if api portal disabled and element does not exist', () => {

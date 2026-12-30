@@ -50,6 +50,8 @@
 # - ZWE_configs_apiml_health_protected
 # - ZWE_configs_apiml_security_auth_jwt_customAuthHeader
 # - ZWE_configs_apiml_security_auth_passticket_customUserHeader
+# - ZWE_configs_apiml_security_auth_tokenProperties_expirationInSeconds - JWT expiration in seconds when API ML generates the token
+# - ZWE_components_gateway_apiml_security_auth_tokenProperties_expirationInSeconds - JWT expiration in seconds when API ML generates the token (overrides the APIML setting; the single-service APIML prefers the Gateway value over components.apiml.*, the opposite of standalone ZAAS where components.zaas.* wins)
 # - ZWE_configs_apiml_security_authorization_endpoint_enabled
 # - ZWE_configs_apiml_security_authorization_endpoint_url
 # - ZWE_configs_apiml_security_authorization_provider
@@ -57,6 +59,7 @@
 # - ZWE_configs_apiml_security_domains_onlyWarn
 # - ZWE_configs_apiml_security_domains_portValidationDisabled
 # - ZWE_configs_apiml_security_enableStrictUrlValidation
+# - ZWE_configs_apiml_security_forwardHeader_trustedProxies
 # - ZWE_configs_apiml_security_jwtVerificationKeyAliases
 # - ZWE_configs_apiml_security_x509_acceptForwardedCert
 # - ZWE_configs_apiml_security_x509_certificatesUrl
@@ -121,6 +124,7 @@
 # - ZWE_zowe_verifyCertificates - if we accept only verified certificates
 # - ZWE_configs_storage_evictionStrategy
 # - ZWE_configs_storage_mode
+# - ZWE_configs_storage_infinispan_standalone
 # - ZWE_configs_storage_size
 # - ZWE_configs_storage_vsam_name
 # - ZWE_configs_jvm_* - Any environment variable with this prefix will be passed as a JVM parameter
@@ -312,6 +316,13 @@ _BPX_JOBNAME=${ZWE_zowe_job_prefix}${APIML_CODE} ${JAVA_BIN_DIR}java \
     -Dapiml.catalog.customStyle.textColor=${ZWE_components_api_catalog_apiml_catalog_customStyle_textColor:-${ZWE_configs_apiml_catalog_customStyle_textColor:-}} \
     -Dapiml.catalog.customStyle.titlesColor=${ZWE_components_api_catalog_apiml_catalog_customStyle_titlesColor:-${ZWE_configs_apiml_catalog_customStyle_titlesColor:-}} \
     -Dapiml.catalog.hide.serviceInfo=${ZWE_components_api_catalog_apiml_catalog_hide_serviceInfo:-${ZWE_configs_apiml_catalog_hide_serviceInfo:-false}} \
+    -Dapiml.catalog.search.cache.failureTtlSeconds=${ZWE_components_api_catalog_apiml_catalog_search_cache_failureTtlSeconds:-${ZWE_configs_apiml_catalog_search_cache_failureTtlSeconds:-30}} \
+    -Dapiml.catalog.search.cache.maximumSize=${ZWE_components_api_catalog_apiml_catalog_search_cache_maximumSize:-${ZWE_configs_apiml_catalog_search_cache_maximumSize:-200}} \
+    -Dapiml.catalog.search.cache.timeoutSeconds=${ZWE_components_api_catalog_apiml_catalog_search_cache_timeoutSeconds:-${ZWE_configs_apiml_catalog_search_cache_timeoutSeconds:-5}} \
+    -Dapiml.catalog.search.cache.ttlSeconds=${ZWE_components_api_catalog_apiml_catalog_search_cache_ttlSeconds:-${ZWE_configs_apiml_catalog_search_cache_ttlSeconds:-60}} \
+    -Dapiml.catalog.search.maximumOperationsPerService=${ZWE_components_api_catalog_apiml_catalog_search_maximumOperationsPerService:-${ZWE_configs_apiml_catalog_search_maximumOperationsPerService:-10}} \
+    -Dapiml.catalog.search.maximumResults=${ZWE_components_api_catalog_apiml_catalog_search_maximumResults:-${ZWE_configs_apiml_catalog_search_maximumResults:-50}} \
+    -Dapiml.catalog.search.timeoutSeconds=${ZWE_components_api_catalog_apiml_catalog_search_timeoutSeconds:-${ZWE_configs_apiml_catalog_search_timeoutSeconds:-8}} \
     -Dapiml.connection.idleConnectionTimeoutSeconds=${ZWE_components_gateway_apiml_connection_idleConnectionTimeoutSeconds:-${ZWE_configs_apiml_connection_idleConnectionTimeoutSeconds:-5}} \
     -Dapiml.connection.timeout=${ZWE_components_gateway_apiml_connection_timeout:-${ZWE_configs_apiml_connection_timeout:-60000}} \
     -Dapiml.connection.timeToLive=${ZWE_components_gateway_apiml_connection_timeToLive:-${ZWE_configs_apiml_connection_timeToLive:-10000}} \
@@ -321,11 +332,13 @@ _BPX_JOBNAME=${ZWE_zowe_job_prefix}${APIML_CODE} ${JAVA_BIN_DIR}java \
     -Dapiml.discovery.staticApiDefinitionsDirectories=${ZWE_STATIC_DEFINITIONS_DIR:-} \
     -Dapiml.discovery.userid=${discoveryUserid} \
     -Dapiml.gateway.cachePeriodSec=${ZWE_components_gateway_apiml_gateway_registry_cachePeriodSec:-${ZWE_configs_apiml_gateway_registry_cachePeriodSec:-120}} \
-    -Dapiml.gateway.cookieNameForRateLimit=${cookieName:-apimlAuthenticationToken} \
     -Dapiml.gateway.maxSimultaneousRequests=${ZWE_components_gateway_apiml_gateway_registry_maxSimultaneousRequests:-${ZWE_configs_apiml_gateway_registry_maxSimultaneousRequests:-20}} \
     -Dapiml.gateway.rateLimiterCapacity=${ZWE_components_gateway_apiml_gateway_rateLimiterCapacity:-${ZWE_configs_apiml_gateway_rateLimiterCapacity:-20}} \
     -Dapiml.gateway.rateLimiterRefillDuration=${ZWE_components_gateway_apiml_gateway_rateLimiterRefillDuration:-${ZWE_configs_apiml_gateway_rateLimiterRefillDuration:-1}} \
     -Dapiml.gateway.rateLimiterTokens=${ZWE_components_gateway_apiml_gateway_rateLimiterTokens:-${ZWE_configs_apiml_gateway_rateLimiterTokens:-20}} \
+    -Dapiml.gateway.rateLimiterAnonymousCapacity=${ZWE_components_gateway_apiml_gateway_rateLimiterAnonymousCapacity:-${ZWE_configs_apiml_gateway_rateLimiterAnonymousCapacity:-100}} \
+    -Dapiml.gateway.rateLimiterAnonymousRefillDuration=${ZWE_components_gateway_apiml_gateway_rateLimiterAnonymousRefillDuration:-${ZWE_configs_apiml_gateway_rateLimiterAnonymousRefillDuration:-1}} \
+    -Dapiml.gateway.rateLimiterAnonymousTokens=${ZWE_components_gateway_apiml_gateway_rateLimiterAnonymousTokens:-${ZWE_configs_apiml_gateway_rateLimiterAnonymousTokens:-100}} \
     -Dapiml.gateway.refresh-interval-ms=${ZWE_components_gateway_apiml_gateway_registry_refreshIntervalMs:-${ZWE_configs_apiml_gateway_registry_refreshIntervalMs:-30000}} \
     -Dapiml.gateway.registry.enabled=${ZWE_components_gateway_apiml_gateway_registry_enabled:-${ZWE_configs_apiml_gateway_registry_enabled:-false}} \
     -Dapiml.gateway.registry.metadata-key-allow-list=${ZWE_components_gateway_apiml_gateway_registry_metadataKeyAllowList:-${ZWE_configs_apiml_gateway_registry_metadataKeyAllowList:-}} \
@@ -344,6 +357,7 @@ _BPX_JOBNAME=${ZWE_zowe_job_prefix}${APIML_CODE} ${JAVA_BIN_DIR}java \
     -Dapiml.security.auth.passticket.customAuthHeader=${ZWE_components_gateway_apiml_security_auth_passticket_customAuthHeader:-${ZWE_configs_apiml_security_auth_passticket_customAuthHeader:-}} \
     -Dapiml.security.auth.passticket.customUserHeader=${ZWE_components_gateway_apiml_security_auth_passticket_customUserHeader:-${ZWE_configs_apiml_security_auth_passticket_customUserHeader:-}} \
     -Dapiml.security.auth.provider=${ZWE_components_gateway_apiml_security_auth_provider:-${ZWE_configs_apiml_security_auth_provider:-zosmf}} \
+    -Dapiml.security.auth.tokenProperties.expirationInSeconds=${ZWE_components_gateway_apiml_security_auth_tokenProperties_expirationInSeconds:-${ZWE_configs_apiml_security_auth_tokenProperties_expirationInSeconds:-28800}} \
     -Dapiml.security.auth.zosmf.jwtAutoconfiguration=${ZWE_components_gateway_apiml_security_auth_zosmf_jwtAutoconfiguration:-${ZWE_configs_apiml_security_auth_zosmf_jwtAutoconfiguration:-jwt}} \
     -Dapiml.security.auth.zosmf.serviceId=${ZWE_components_gateway_apiml_security_auth_zosmf_serviceId:-${ZWE_configs_apiml_security_auth_zosmf_serviceId:-ibmzosmf}} \
     -Dapiml.security.authorization.endpoint.enabled=${ZWE_components_gateway_apiml_security_authorization_endpoint_enabled:-${ZWE_configs_apiml_security_authorization_endpoint_enabled:-false}} \
@@ -355,13 +369,17 @@ _BPX_JOBNAME=${ZWE_zowe_job_prefix}${APIML_CODE} ${JAVA_BIN_DIR}java \
     -Dapiml.security.domains.onlyWarn=${ZWE_components_discovery_apiml_security_domains_onlyWarn:-${ZWE_configs_apiml_security_domains_onlyWarn:-false}} \
     -Dapiml.security.domains.portValidationDisabled=${ZWE_components_discovery_apiml_security_domains_portValidationDisabled:-${ZWE_configs_apiml_security_domains_portValidationDisabled:-false}} \
     -Dapiml.security.enableStrictUrlValidation=${ZWE_components_gateway_apiml_security_enableStrictUrlValidation:-${ZWE_configs_apiml_security_enableStrictUrlValidation:-true}} \
+    -Dapiml.security.forwardHeader.trustedProxies="${ZWE_components_gateway_apiml_security_forwardHeader_trustedProxies:-${ZWE_configs_apiml_security_forwardHeader_trustedProxies:-}}" \
     -Dapiml.security.jwtInitializerTimeout=${ZWE_components_gateway_apiml_security_jwtInitializerTimeout:-${ZWE_configs_apiml_security_jwtInitializerTimeout:-5}} \
     -Dapiml.security.jwtVerificationKeyAliases="${ZWE_components_gateway_apiml_security_jwtVerificationKeyAliases:-${ZWE_configs_apiml_security_jwtVerificationKeyAliases:-}}" \
+    -Dapiml.features.mcp.enabled=${ZWE_components_gateway_apiml_features_mcp_enabled:-${ZWE_configs_apiml_features_mcp_enabled:-false}} \
     -Dapiml.security.oidc.enabled=${ZWE_components_gateway_apiml_security_oidc_enabled:-${ZWE_configs_apiml_security_oidc_enabled:-false}} \
     -Dapiml.security.oidc.identityMapperUrl=${ZWE_components_gateway_apiml_security_oidc_identityMapperUrl:-${ZWE_configs_apiml_security_oidc_identityMapperUrl:-"${internalProtocol:-https}://${ZWE_haInstance_hostname:-localhost}:${ZWE_components_gateway_port:-7554}/zss/api/v1/certificate/dn"}} \
     -Dapiml.security.oidc.identityMapperUser=${ZWE_components_gateway_apiml_security_oidc_identityMapperUser:-${ZWE_configs_apiml_security_oidc_identityMapperUser:-${ZWE_zowe_setup_security_users_zowe:-ZWESVUSR}}} \
     -Dapiml.security.oidc.jwks.refreshInternalHours=${ZWE_components_gateway_apiml_security_oidc_jwks_refreshInternalHours:-${ZWE_configs_apiml_security_oidc_jwks_refreshInternalHours:-1}} \
     -Dapiml.security.oidc.jwks.uri=${ZWE_components_gateway_apiml_security_oidc_jwks_uri:-${ZWE_configs_apiml_security_oidc_jwks_uri:-}} \
+    -Dapiml.security.oidc.aud=${ZWE_components_gateway_apiml_security_oidc_aud:-${ZWE_configs_apiml_security_oidc_aud:-}} \
+    -Dapiml.security.oidc.issuer=${ZWE_components_gateway_apiml_security_oidc_issuer:-${ZWE_configs_apiml_security_oidc_issuer:-}} \
     -Dapiml.security.oidc.registry=${ZWE_components_gateway_apiml_security_oidc_registry:-${ZWE_configs_apiml_security_oidc_registry:-}} \
     -Dapiml.security.oidc.userIdField=${ZWE_components_gateway_apiml_security_oidc_userIdField:-${ZWE_configs_apiml_security_oidc_userIdField:-"sub"}} \
     -Dapiml.security.oidc.userInfo.uri=${ZWE_components_gateway_apiml_security_oidc_userInfo_uri:-${ZWE_configs_apiml_security_oidc_userInfo_uri:-}} \
@@ -378,7 +396,7 @@ _BPX_JOBNAME=${ZWE_zowe_job_prefix}${APIML_CODE} ${JAVA_BIN_DIR}java \
     -Dapiml.security.saf.urls.authenticate=${ZWE_components_gateway_apiml_security_saf_urls_authenticate:-${ZWE_configs_apiml_security_saf_urls_authenticate:-"${internalProtocol:-https}://${ZWE_haInstance_hostname:-localhost}:${ZWE_components_gateway_port:-7554}/zss/api/v1/saf/authenticate"}} \
     -Dapiml.security.saf.urls.verify=${ZWE_components_gateway_apiml_security_saf_urls_verify:-${ZWE_configs_apiml_security_saf_urls_verify:-"${internalProtocol:-https}://${ZWE_haInstance_hostname:-localhost}:${ZWE_components_gateway_port:-7554}/zss/api/v1/saf/verify"}} \
     -Dapiml.security.secFetch.enabled=${ZWE_components_gateway_apiml_security_secFetch_enabled:-${ZWE_configs_apiml_security_secFetch_enabled:-true}} \
-    -Dapiml.security.ssl.nonStrictVerifySslCertificatesOfServices=${nonStrictVerifySslCertificatesOfServices:-false} \
+    -Dapiml.security.ssl.nonStrictVerifySslCertificatesOfServices=${nonStrictVerifySslCertificatesOfServices} \
     -Dapiml.security.ssl.verifySslCertificatesOfServices=${verifySslCertificatesOfServices} \
     -Dapiml.security.useInternalMapper=${ZWE_components_gateway_apiml_security_useInternalMapper:-${ZWE_configs_apiml_security_useInternalMapper:-true}} \
     -Dapiml.security.x509.acceptForwardedCert=${ZWE_components_gateway_apiml_security_x509_acceptForwardedCert:-${ZWE_configs_apiml_security_x509_acceptForwardedCert:-false}} \
@@ -410,6 +428,7 @@ _BPX_JOBNAME=${ZWE_zowe_job_prefix}${APIML_CODE} ${JAVA_BIN_DIR}java \
     -Dapiml.zoweManifest=${ZWE_zowe_runtimeDirectory}/manifest.json \
     -Dcaching.storage.evictionStrategy=${ZWE_components_caching_service_storage_evictionStrategy:-${ZWE_configs_storage_evictionStrategy:-reject}} \
     -Dcaching.storage.infinispan.initialHosts=${ZWE_components_caching_service_storage_infinispan_initialHosts:-${ZWE_configs_storage_infinispan_initialHosts:-}} \
+    -Dcaching.storage.infinispan.standalone=${ZWE_components_caching_service_storage_infinispan_standalone:-${ZWE_configs_storage_infinispan_standalone:-false}} \
     -Dcaching.storage.mode=${ZWE_components_caching_service_storage_mode:-${ZWE_configs_storage_mode:-infinispan}} \
     -Dcaching.storage.size=${ZWE_components_caching_service_storage_size:-${ZWE_configs_storage_size:-10000}} \
     -Dcaching.storage.vsam.name=${VSAM_FILE_NAME} \

@@ -38,6 +38,21 @@
             "type": "object",
             "description": "Zowe API ML specific properties.",
             "properties": {
+                "features": {
+                    "type": "object",
+                    "properties": {
+                        "mcp": {
+                            "type": "object",
+                            "properties": {
+                                "enabled": {
+                                    "type": "boolean",
+                                    "default": false,
+                                    "description": "Enables MCP support. Set consistently on Gateway and ZAAS. The gateway rejects requests to MCP-marked services when disabled."
+                                }
+                            }
+                        }
+                    }
+                },
                 "connection": {
                     "type": "object",
                     "properties": {
@@ -201,6 +216,10 @@
                             "type": "object",
                             "description": "OIDC configuration.",
                             "properties": {
+                                "aud": {
+                                    "type": "string",
+                                    "description": "Required audience for accepted OIDC."
+                                },
                                 "enabled": {
                                     "type": "boolean",
                                     "description": "Enable authentication with OIDC token.",
