@@ -23,6 +23,7 @@ import { createBlacklistFilter } from 'redux-persist-transform-filter';
 import reduxCatch from 'redux-catch';
 import storageSession from 'redux-persist/lib/storage/session';
 import { persistReducer, persistStore } from 'redux-persist';
+import persistWithoutApiDocuments from './helpers/persist-without-api-docs';
 import { thunk } from 'redux-thunk';
 import { rootReducer } from './reducers/index';
 import { rootEpic } from './epics';
@@ -30,13 +31,16 @@ import { sendError } from './actions/error-actions';
 import Spinner from './components/Spinner/Spinner';
 import { AsyncAppContainer } from './components/App/AsyncModules';
 
+// Statically, unlike the rest of the styles below: these are custom properties that every other stylesheet
+// reads, so they have to be in the entry bundle and in place before anything paints.
+import './styles/tokens.css';
+
 import('./index.css');
 
 function errorHandler(error, getState, lastAction, dispatch) {
-    log.error(error);
-    log.debug('current state', getState());
-    log.debug('last action was', lastAction);
-    dispatch(sendError(`Action: ${lastAction.type} => ${error.message}`));
+    log.error('An unexpected application error occurred.');
+    log.debug('current state', getState())
+    dispatch(sendError('An unexpected error occurred.'));
 }
 
 // do not save authentication errors
@@ -45,8 +49,8 @@ const authenticationReducerBlacklistFilter = createBlacklistFilter('authenticati
 const persistConfig = {
     key: 'root',
     storage: storageSession,
-    blacklist: ['filtersReducer', 'loadingReducer'],
-    transforms: [authenticationReducerBlacklistFilter],
+    blacklist: ['filtersReducer', 'loadingReducer', 'searchReducer'],
+    transforms: [authenticationReducerBlacklistFilter, persistWithoutApiDocuments],
 };
 
 const epicMiddleware = createEpicMiddleware({
@@ -55,7 +59,7 @@ const epicMiddleware = createEpicMiddleware({
 
 const composeEnhancers = compose;
 const middlewares = [epicMiddleware, thunk, reduxCatch(errorHandler)];
-if (typeof process !== 'undefined' && process?.env?.NODE_ENV !== 'production') {
+if (!import.meta.env.PROD) {
     middlewares.push(logger);
 }
 const persistedReducer = persistReducer(persistConfig, rootReducer);

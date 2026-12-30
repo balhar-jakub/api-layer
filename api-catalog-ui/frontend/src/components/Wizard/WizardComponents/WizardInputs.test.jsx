@@ -14,6 +14,15 @@ import '@testing-library/jest-dom';
 import WizardInputs from './WizardInputs';
 
 describe('>>> WizardInputs tests', () => {
+    it('renders password fields with a masked input', () => {
+        const data = {
+            text: 'SSL',
+            content: [{ keyPassword: { type: 'password', value: 'sample-password', question: 'Key password' } }],
+        };
+        render(<WizardInputs data={data} />);
+        expect(screen.getByLabelText('Key password')).toHaveAttribute('type', 'password');
+    });
+
     it("should change value in component's state on keystroke when content is an array", async () => {
         const updateWizardData = jest.fn();
         const dummyData = {
@@ -374,6 +383,31 @@ describe('>>> WizardInputs tests', () => {
         render(<WizardInputs data={dummyData} />);
         const element = screen.getByText('Optional field; Field must be lowercase; Max length is 40 characters');
         expect(element).toBeInTheDocument();
+    });
+    it('should set input aria-describedby pointing to the helper text ID', () => {
+        const dummyData = {
+            text: 'Category',
+            content: [
+                {
+                    testInput: {
+                        value: '',
+                        question: 'Test Question',
+                        optional: true, // triggers helperText caption: "Optional field"
+                    },
+                },
+            ],
+        };
+
+        render(<WizardInputs data={dummyData} validateInput={jest.fn()} updateWizardData={jest.fn()} />);
+
+        const input = screen.getByRole('textbox', { name: /Test Question/i });
+        const helperTextId = input.getAttribute('aria-describedby');
+
+        expect(helperTextId).toBeTruthy();
+
+        const helperTextElement = document.getElementById(helperTextId);
+        expect(helperTextElement).toBeInTheDocument();
+        expect(helperTextElement).toHaveTextContent('Optional field');
     });
     it("should handle select's onCLick", () => {
         const updateWizardData = jest.fn();

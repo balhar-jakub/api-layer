@@ -13,11 +13,10 @@ import {
     Checkbox,
     FormControl,
     FormControlLabel,
-    FormHelperText,
     InputLabel,
     MenuItem,
     Select,
-    Input,
+    TextField,
     Tooltip,
 } from '@material-ui/core';
 import DeleteIcon from '@material-ui/icons/Delete';
@@ -389,7 +388,7 @@ class WizardInputs extends Component {
      * @returns {JSX.Element} returns the input element
      */
     renderInputElement(itemKey, index, inputNode) {
-        const { question, value, optional, options, maxLength, lowercase, tooltip, disabled } = inputNode;
+        const { question, value, optional, options, maxLength, lowercase, tooltip, disabled, type } = inputNode;
         let caption = '';
         if (optional) {
             caption += 'Optional field; ';
@@ -422,39 +421,44 @@ class WizardInputs extends Component {
             );
         }
         if (Array.isArray(options)) {
+            const labelId = `${itemKey}-label`;
             return (
-                <FormControl className="formField" disabled={disabled}>
-                    <InputLabel shrink>{question}</InputLabel>
+                <FormControl variant="outlined" fullWidth className="wizardFormFields" disabled={disabled}>
+                    <InputLabel id={labelId} shrink>{question}</InputLabel>
                     <Select
                         id={itemKey}
+                        labelId={labelId}
+                        label={question}
+                        notched
                         value={value}
                         onChange={(event) => this.handleSelect(event, { index, itemKey })}
                     >
                         {options.map((entry) => (
-                            <MenuItem value={entry}>{entry}</MenuItem>
+                            <MenuItem key={entry} value={entry}>{entry}</MenuItem>
                         ))}
                     </Select>
                 </FormControl>
             );
         }
-        let finalTooltip = tooltip;
-        if (tooltip === undefined) {
-            finalTooltip = 'filler';
-        }
-        const captionId = `my-helper${itemKey}`;
         return (
-            <Tooltip className="wizardTooltip" title={finalTooltip}>
-                <FormControl className="wizardFormFields" disabled={disabled}>
-                    <InputLabel shrink>{question}</InputLabel>
-                    <Input
+            <Tooltip className="wizardTooltip" title={tooltip ?? ''}>
+                <div className="wizardField">
+                    <label className="wizardFieldLabel" htmlFor={itemKey}>
+                        {question}
+                    </label>
+                    <TextField
                         id={itemKey}
                         name={itemKey}
+                        type={type}
                         value={value}
                         onChange={(event) => this.handleInputChange(event, index)}
-                        aria-describedby={captionId}
+                        disabled={disabled}
+                        variant="outlined"
+                        fullWidth
+                        className="wizardFormFields"
+                        helperText={caption}
                     />
-                    <FormHelperText id={captionId}>{caption}</FormHelperText>
-                </FormControl>
+                </div>
             </Tooltip>
         );
     }
@@ -465,7 +469,7 @@ class WizardInputs extends Component {
             <div className="wizardForm">
                 {this.loadInputs()}
                 {multiple && typeof isMinion === 'undefined' ? (
-                    <Button onClick={this.addFieldsToCurrentCategory} style={{ borderRadius: '0.1875em' }}>
+                    <Button onClick={this.addFieldsToCurrentCategory}>
                         Add more fields
                     </Button>
                 ) : null}

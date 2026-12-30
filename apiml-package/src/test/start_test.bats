@@ -134,6 +134,13 @@ catalog_settings() {
         "${prefix}_customStyle_textColor=#445566"
         "${prefix}_customStyle_titlesColor=#778899"
         "${prefix}_hide_serviceInfo=true"
+        "${prefix}_search_cache_failureTtlSeconds=45"
+        "${prefix}_search_cache_maximumSize=321"
+        "${prefix}_search_cache_timeoutSeconds=7"
+        "${prefix}_search_cache_ttlSeconds=90"
+        "${prefix}_search_maximumOperationsPerService=3"
+        "${prefix}_search_maximumResults=25"
+        "${prefix}_search_timeoutSeconds=6"
     )
 }
 
@@ -146,6 +153,13 @@ assert_catalog_settings() {
     assert_mapping_argument apiml.catalog.customStyle.textColor '#445566'
     assert_mapping_argument apiml.catalog.customStyle.titlesColor '#778899'
     assert_mapping_argument apiml.catalog.hide.serviceInfo true
+    assert_mapping_argument apiml.catalog.search.cache.failureTtlSeconds 45
+    assert_mapping_argument apiml.catalog.search.cache.maximumSize 321
+    assert_mapping_argument apiml.catalog.search.cache.timeoutSeconds 7
+    assert_mapping_argument apiml.catalog.search.cache.ttlSeconds 90
+    assert_mapping_argument apiml.catalog.search.maximumOperationsPerService 3
+    assert_mapping_argument apiml.catalog.search.maximumResults 25
+    assert_mapping_argument apiml.catalog.search.timeoutSeconds 6
 }
 
 @test "apiml-start: Catalog mappings use the api-catalog component settings" {
@@ -168,6 +182,30 @@ assert_catalog_settings() {
         ZWE_components_api_catalog_apiml_catalog_hide_serviceInfo=false
     assert_mapping_argument apiml.catalog.customStyle.logo /brand/logo.svg
     assert_mapping_argument apiml.catalog.hide.serviceInfo false
+}
+
+@test "apiml-start: Catalog search mappings default when unset" {
+    capture_mapping_arguments
+    assert_mapping_argument apiml.catalog.search.cache.failureTtlSeconds 30
+    assert_mapping_argument apiml.catalog.search.cache.maximumSize 200
+    assert_mapping_argument apiml.catalog.search.cache.timeoutSeconds 5
+    assert_mapping_argument apiml.catalog.search.cache.ttlSeconds 60
+    assert_mapping_argument apiml.catalog.search.maximumOperationsPerService 10
+    assert_mapping_argument apiml.catalog.search.maximumResults 50
+    assert_mapping_argument apiml.catalog.search.timeoutSeconds 8
+}
+
+@test "apiml-start: empty Catalog search component settings fall through to APIML settings" {
+    capture_mapping_arguments \
+        ZWE_components_api_catalog_apiml_catalog_search_maximumResults= \
+        ZWE_components_api_catalog_apiml_catalog_search_cache_ttlSeconds= \
+        ZWE_components_api_catalog_apiml_catalog_search_timeoutSeconds= \
+        ZWE_configs_apiml_catalog_search_maximumResults=25 \
+        ZWE_configs_apiml_catalog_search_cache_ttlSeconds=90 \
+        ZWE_configs_apiml_catalog_search_timeoutSeconds=6
+    assert_mapping_argument apiml.catalog.search.maximumResults 25
+    assert_mapping_argument apiml.catalog.search.cache.ttlSeconds 90
+    assert_mapping_argument apiml.catalog.search.timeoutSeconds 6
 }
 
 @test "apiml-start: registry mappings use Gateway component settings" {
@@ -542,4 +580,69 @@ assert_catalog_settings() {
     [ "${logToFile}" = "true" ]
     [ "${onlyDebugToFile}" = "false" ]
     [ "${loggersLevel}" = "-Dlogging.level.org.zowe.apiml.security.HttpsFactory=TRACE -Dlogging.level.org.zowe.apiml.security.HttpsFactory=ERROR -Dlogging.level.org.apache.http=INFO " ]
+}
+
+@test "apiml-start: JWT expiration defaults to 28800 seconds" {
+    capture_mapping_arguments
+    assert_mapping_argument apiml.security.auth.tokenProperties.expirationInSeconds 28800
+}
+
+@test "apiml-start: JWT expiration uses the Gateway component setting" {
+    capture_mapping_arguments \
+        ZWE_components_gateway_apiml_security_auth_tokenProperties_expirationInSeconds=3600
+    assert_mapping_argument apiml.security.auth.tokenProperties.expirationInSeconds 3600
+}
+
+@test "apiml-start: JWT expiration falls back to the APIML component setting" {
+    capture_mapping_arguments \
+        ZWE_configs_apiml_security_auth_tokenProperties_expirationInSeconds=1800
+    assert_mapping_argument apiml.security.auth.tokenProperties.expirationInSeconds 1800
+}
+
+@test "apiml-start: Gateway JWT expiration takes precedence over APIML setting" {
+    capture_mapping_arguments \
+        ZWE_components_gateway_apiml_security_auth_tokenProperties_expirationInSeconds=3600 \
+        ZWE_configs_apiml_security_auth_tokenProperties_expirationInSeconds=1800
+    assert_mapping_argument apiml.security.auth.tokenProperties.expirationInSeconds 3600
+}
+
+@test "apiml-start: empty Gateway JWT expiration falls back to the APIML setting" {
+    capture_mapping_arguments \
+        ZWE_components_gateway_apiml_security_auth_tokenProperties_expirationInSeconds= \
+        ZWE_configs_apiml_security_auth_tokenProperties_expirationInSeconds=1800
+    assert_mapping_argument apiml.security.auth.tokenProperties.expirationInSeconds 1800
+}
+
+@test "apiml-start: anonymous rate limit defaults and no trusted proxies" {
+    capture_mapping_arguments
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousCapacity 100
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousTokens 100
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousRefillDuration 1
+    assert_mapping_argument apiml.security.forwardHeader.trustedProxies ''
+}
+
+@test "apiml-start: rate limit and trusted proxy settings use Gateway overrides independently" {
+    capture_mapping_arguments \
+        ZWE_configs_apiml_gateway_rateLimiterAnonymousCapacity=90 \
+        ZWE_configs_apiml_gateway_rateLimiterAnonymousTokens=20 \
+        ZWE_configs_apiml_gateway_rateLimiterAnonymousRefillDuration=3 \
+        ZWE_configs_apiml_security_forwardHeader_trustedProxies=localhost \
+        ZWE_components_gateway_apiml_gateway_rateLimiterAnonymousCapacity=50 \
+        ZWE_components_gateway_apiml_gateway_rateLimiterAnonymousRefillDuration=7 \
+        'ZWE_components_gateway_apiml_security_forwardHeader_trustedProxies=192[.]0[.]2[.](1|2)'
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousCapacity 50
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousTokens 20
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousRefillDuration 7
+    assert_mapping_argument apiml.security.forwardHeader.trustedProxies '192[.]0[.]2[.](1|2)'
+}
+
+@test "gateway-start: standalone Gateway forwards anonymous rate limit settings" {
+    APIML_DIR="${PROJECT_ROOT}/gateway-package/src/main/resources/bin"
+    capture_mapping_arguments \
+        ZWE_configs_apiml_gateway_rateLimiterAnonymousCapacity=60 \
+        ZWE_configs_apiml_gateway_rateLimiterAnonymousTokens=15 \
+        ZWE_configs_apiml_gateway_rateLimiterAnonymousRefillDuration=4
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousCapacity 60
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousTokens 15
+    assert_mapping_argument apiml.gateway.rateLimiterAnonymousRefillDuration 4
 }
