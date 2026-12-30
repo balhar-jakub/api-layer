@@ -25,6 +25,10 @@ import org.springframework.util.PatternMatchUtils;
 import org.zowe.apiml.auth.Authentication;
 import org.zowe.apiml.auth.AuthenticationScheme;
 import org.zowe.apiml.eurekaservice.client.util.EurekaMetadataParser;
+import org.zowe.apiml.gateway.filters.McpUnsupportedSchemeFilterFactory;
+import org.zowe.apiml.gateway.mcp.McpAuthenticationPolicy;
+import org.zowe.apiml.gateway.mcp.McpAuthenticationPolicy.Mode;
+import org.zowe.apiml.gateway.service.routing.ByHeader;
 import org.zowe.apiml.gateway.service.routing.RouteDefinitionProducer;
 import org.zowe.apiml.gateway.service.scheme.SchemeHandler;
 import org.zowe.apiml.product.routing.RoutedService;
@@ -43,6 +47,17 @@ import static org.zowe.apiml.constants.EurekaMetadataDefinition.*;
 public class RouteLocator implements RouteDefinitionLocator {
 
     private static final EurekaMetadataParser metadataParser = new EurekaMetadataParser();
+
+    private static final String SERVICE_ID_ARG = "serviceId";
+
+    /**
+     * Total order of the instances of a service. It makes the resolution of the rate limiter
+     * configuration independent of the order in which discovery returns the instances.
+     */
+    private static final Comparator<ServiceInstance> INSTANCE_ORDER = Comparator
+        .comparing(ServiceInstance::getInstanceId, Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparing(ServiceInstance::getHost, Comparator.nullsLast(Comparator.naturalOrder()))
+        .thenComparingInt(ServiceInstance::getPort);
 
     @Value("${apiml.routing.ignoredServices:}")
     private String[] ignoredServices;
@@ -69,6 +84,7 @@ public class RouteLocator implements RouteDefinitionLocator {
     private final List<FilterDefinition> commonNoRetryFilters;
     private final List<RouteDefinitionProducer> routeDefinitionProducers;
     private final List<SchemeHandler> schemeHandlersList;
+    private final McpAuthenticationPolicy mcpAuthenticationPolicy;
     private final Map<AuthenticationScheme, SchemeHandler> schemeHandlers = new EnumMap<>(AuthenticationScheme.class);
 
     @PostConstruct
@@ -112,8 +128,18 @@ public class RouteLocator implements RouteDefinitionLocator {
     }
 
     List<FilterDefinition> getPostRoutingFilters(ServiceInstance serviceInstance, RoutedService routedService) {
+        return getPostRoutingFilters(serviceInstance, routedService,
+            resolveRateLimiterSettings(serviceInstance.getServiceId(), List.of(serviceInstance)));
+    }
+
+    List<FilterDefinition> getPostRoutingFilters(
+        ServiceInstance serviceInstance,
+        RoutedService routedService,
+        Optional<RateLimiterSettings> rateLimiterSettings
+    ) {
         List<FilterDefinition> serviceRelated = new LinkedList<>();
         if (forwardingClientCertEnabled
+                && mcpAuthenticationPolicy.mode(serviceInstance) != Mode.OIDC
                 && Optional.ofNullable(serviceInstance.getMetadata().get(SERVICE_SUPPORTING_CLIENT_CERT_FORWARDING))
                     .map(Boolean::parseBoolean)
                     .orElse(false)
@@ -134,24 +160,11 @@ public class RouteLocator implements RouteDefinitionLocator {
             serviceRelated.add(forbidEncodedCharactersFilter);
         }
 
-        if (Optional.ofNullable(serviceInstance.getMetadata().get(APPLY_RATE_LIMITER_FILTER))
-            .map(Boolean::parseBoolean)
-            .orElse(false)) {
-            FilterDefinition rateLimiterFilter = new FilterDefinition();
-            rateLimiterFilter.setName("InMemoryRateLimiterFilterFactory");
-            rateLimiterFilter.addArg("capacity", serviceInstance.getMetadata().get("apiml.gateway.rateLimiterCapacity"));
-            rateLimiterFilter.addArg("tokens", serviceInstance.getMetadata().get("apiml.gateway.rateLimiterTokens"));
-            rateLimiterFilter.addArg("refillDuration", serviceInstance.getMetadata().get("apiml.gateway.rateLimiterRefillDuration"));
-            serviceRelated.add(rateLimiterFilter);
-        } else if (servicesToLimitRequestRate != null && servicesToLimitRequestRate.contains(serviceInstance.getServiceId().toLowerCase())) {
-            FilterDefinition rateLimiterFilter = new FilterDefinition();
-            rateLimiterFilter.setName("InMemoryRateLimiterFilterFactory");
-            serviceRelated.add(rateLimiterFilter);
-        }
+        rateLimiterSettings.ifPresent(settings -> serviceRelated.add(getRateLimiterFilter(settings)));
 
         FilterDefinition pageRedirectionFilter = new FilterDefinition();
         pageRedirectionFilter.setName("PageRedirectionFilterFactory");
-        pageRedirectionFilter.addArg("serviceId", serviceInstance.getServiceId());
+        pageRedirectionFilter.addArg(SERVICE_ID_ARG, serviceInstance.getServiceId());
         pageRedirectionFilter.addArg("instanceId", serviceInstance.getInstanceId());
         pageRedirectionFilter.addArg("gatewayUrl", routedService.getGatewayUrl());
         pageRedirectionFilter.addArg("serviceUrl", routedService.getServiceUrl());
@@ -160,7 +173,7 @@ public class RouteLocator implements RouteDefinitionLocator {
         if (!otelDisabled) {
             FilterDefinition otelRequestBasicFilter = new FilterDefinition();
             otelRequestBasicFilter.setName("OtelServiceFilterFactory");
-            otelRequestBasicFilter.addArg("serviceId", serviceInstance.getServiceId());
+            otelRequestBasicFilter.addArg(SERVICE_ID_ARG, serviceInstance.getServiceId());
             otelRequestBasicFilter.addArg("instanceId", serviceInstance.getInstanceId());
             serviceRelated.add(otelRequestBasicFilter);
         }
@@ -172,11 +185,94 @@ public class RouteLocator implements RouteDefinitionLocator {
         }
     }
 
+    /**
+     * Resolves the rate limiter settings of a service once from all instances currently registered
+     * for it.
+     * <p>
+     * Instances of one service can disagree while the service is being rolled, so resolving the
+     * settings per instance would make the effective configuration - and with it the caller
+     * buckets - depend on the order in which discovery returns the instances. The settings are
+     * therefore resolved once for the service: the rate limiter is applied when any instance asks
+     * for it in its metadata (the metadata takes precedence over the service list), and the
+     * settings are read from the metadata-enabled instance with the lowest {@link #INSTANCE_ORDER}
+     * (instance ID, then host and port). The result is the same for any order of the instances.
+     *
+     * @param serviceId        ID of the service the settings belong to
+     * @param serviceInstances instances of the service from one discovery snapshot
+     * @return settings of the service, empty when the rate limiter is not applied to the service
+     */
+    Optional<RateLimiterSettings> resolveRateLimiterSettings(String serviceId, List<ServiceInstance> serviceInstances) {
+        Optional<ServiceInstance> source = serviceInstances.stream()
+            .filter(RouteLocator::isRateLimiterEnabledByMetadata)
+            .min(INSTANCE_ORDER);
+        if (source.isPresent()) {
+            return Optional.of(RateLimiterSettings.fromMetadata(serviceId, source.get().getMetadata()));
+        }
+        if ((serviceId != null) && (servicesToLimitRequestRate != null) && servicesToLimitRequestRate.contains(serviceId.toLowerCase())) {
+            return Optional.of(new RateLimiterSettings(serviceId, null, null, null));
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Resolves the rate limiter settings of every service present in one discovery snapshot.
+     *
+     * @param serviceInstances instances from one discovery snapshot
+     * @return settings of each service by the service ID
+     */
+    Map<String, Optional<RateLimiterSettings>> resolveRateLimiterSettings(List<ServiceInstance> serviceInstances) {
+        Map<String, List<ServiceInstance>> instancesByService = new LinkedHashMap<>();
+        for (ServiceInstance serviceInstance : serviceInstances) {
+            instancesByService.computeIfAbsent(serviceInstance.getServiceId(), id -> new ArrayList<>()).add(serviceInstance);
+        }
+        Map<String, Optional<RateLimiterSettings>> settingsByService = new HashMap<>();
+        instancesByService.forEach((serviceId, instances) ->
+            settingsByService.put(serviceId, resolveRateLimiterSettings(serviceId, instances)));
+        return settingsByService;
+    }
+
+    private static boolean isRateLimiterEnabledByMetadata(ServiceInstance serviceInstance) {
+        return Optional.ofNullable(serviceInstance.getMetadata())
+            .map(metadata -> metadata.get(APPLY_RATE_LIMITER_FILTER))
+            .map(Boolean::parseBoolean)
+            .orElse(false);
+    }
+
+    /**
+     * Creates the rate limiter filter of a service. The service ID is always passed, so the filter
+     * and the limiter identify the allowance of the service independently of the requested route.
+     * Only the settings the service actually overrides are passed - the omitted ones are resolved
+     * to the gateway defaults by the filter.
+     *
+     * @param settings settings resolved for the service
+     * @return definition of the rate limiter filter
+     */
+    private static FilterDefinition getRateLimiterFilter(RateLimiterSettings settings) {
+        FilterDefinition rateLimiterFilter = new FilterDefinition();
+        rateLimiterFilter.setName("InMemoryRateLimiterFilterFactory");
+        rateLimiterFilter.addArg(SERVICE_ID_ARG, settings.serviceId());
+        addRateLimiterArg(rateLimiterFilter, "capacity", settings.capacity());
+        addRateLimiterArg(rateLimiterFilter, "tokens", settings.tokens());
+        addRateLimiterArg(rateLimiterFilter, "refillDuration", settings.refillDuration());
+        return rateLimiterFilter;
+    }
+
+    private static void addRateLimiterArg(FilterDefinition filterDefinition, String name, String value) {
+        if ((value != null) && !value.isBlank()) {
+            filterDefinition.addArg(name, value);
+        }
+    }
+
     private List<RouteDefinition> getAuthFilterPerRoute(
         AtomicInteger orderHolder,
-        ServiceInstance serviceInstance
+        Mode mode,
+        ServiceInstance serviceInstance,
+        Optional<RateLimiterSettings> rateLimiterSettings
     ) {
         Authentication auth = metadataParser.parseAuthentication(serviceInstance.getMetadata());
+        if (mode == Mode.REJECT) {
+            mcpAuthenticationPolicy.warnRejected(serviceInstance.getServiceId(), schemeOf(auth));
+        }
         // iterate over routing definition (ordered from the longest one to match with the most specific)
         return getRoutedService(serviceInstance)
             .map(routedService ->
@@ -186,8 +282,20 @@ public class RouteLocator implements RouteDefinitionLocator {
                         // generate a new routing rule by a specific produces
                         RouteDefinition routeDefinition = rdp.get(serviceInstance, routedService);
                         routeDefinition.setOrder(orderHolder.getAndIncrement());
-                        routeDefinition.getFilters().addAll(getPostRoutingFilters(serviceInstance, routedService));
-                        setAuth(serviceInstance, routeDefinition, auth);
+                        routeDefinition.getFilters().addAll(getPostRoutingFilters(serviceInstance, routedService, rateLimiterSettings));
+                        var filters = routeDefinition.getFilters();
+                        switch (mode) {
+                            case DISABLED -> setAuth(serviceInstance, routeDefinition, auth);
+                            case REJECT -> filters.add(0, mcpRejectFilter(serviceInstance, auth));
+                            case OIDC -> filters.add(0, mcpEntryFilter("McpOidcFilterFactory", rdp, serviceInstance));
+                            case GATEWAY -> {
+                                // Capture the original path before route filters rewrite it.
+                                filters.add(0, mcpEntryFilter("McpCredentialFilterFactory", rdp, serviceInstance));
+                                setAuth(serviceInstance, routeDefinition, auth);
+                                filters.add(mcpFilter("McpAgentIdentityFilterFactory"));
+                                filters.add(mcpFilter("McpAuthFailureFilterFactory"));
+                            }
+                        }
 
                         return routeDefinition;
                     }).toList()
@@ -209,15 +317,83 @@ public class RouteLocator implements RouteDefinitionLocator {
         // counter of generated route definition to prevent clashing by the order
         AtomicInteger order = new AtomicInteger();
         // iterate over services
-        return getServiceInstances().flatMap(Flux::fromIterable).map(serviceInstance ->
-            // generate route definition per services and its routing rules
-            getAuthFilterPerRoute(order, serviceInstance)
-        )
-        .flatMapIterable(list -> list);
+        return getServiceInstances()
+            .flatMap(serviceInstances -> {
+                Map<String, Optional<RateLimiterSettings>> rateLimiterSettings = resolveRateLimiterSettings(serviceInstances);
+                Map<String, Mode> modes = resolveMcpModes(serviceInstances);
+                return Flux.fromIterable(serviceInstances).map(serviceInstance ->
+                    // generate route definition per services and its routing rules
+                    getAuthFilterPerRoute(
+                        order,
+                        modes.get(serviceInstance.getServiceId()),
+                        serviceInstance,
+                        rateLimiterSettings.getOrDefault(serviceInstance.getServiceId(), Optional.empty())
+                    )
+                );
+            })
+            .flatMapIterable(list -> list);
+    }
+
+    private static FilterDefinition mcpEntryFilter(String name, RouteDefinitionProducer producer, ServiceInstance instance) {
+        FilterDefinition filter = mcpFilter(name);
+        if (producer instanceof ByHeader) {
+            // Header routes need the registered service ID for discovery, even after X-Forward-To is consumed.
+            filter.addArg(SERVICE_ID_ARG, instance.getServiceId().toLowerCase(Locale.ROOT));
+        }
+        return filter;
+    }
+
+    private static FilterDefinition mcpFilter(String name) {
+        FilterDefinition filterDefinition = new FilterDefinition();
+        filterDefinition.setName(name);
+        return filterDefinition;
+    }
+
+    private static FilterDefinition mcpRejectFilter(ServiceInstance serviceInstance, Authentication auth) {
+        FilterDefinition filterDefinition = mcpFilter(McpUnsupportedSchemeFilterFactory.NAME);
+        filterDefinition.addArg(SERVICE_ID_ARG, serviceInstance.getServiceId());
+        filterDefinition.addArg("authenticationScheme", McpAuthenticationPolicy.schemeName(schemeOf(auth)));
+        return filterDefinition;
+    }
+
+    private static AuthenticationScheme schemeOf(Authentication auth) {
+        return (auth == null) ? null : auth.getScheme();
+    }
+
+    // A route may be load balanced to any instance. All must agree on who validates the token.
+    private Map<String, Mode> resolveMcpModes(List<ServiceInstance> instances) {
+        Map<String, Mode> modes = new HashMap<>();
+        for (ServiceInstance instance : instances) {
+            modes.merge(instance.getServiceId(), mcpAuthenticationPolicy.mode(instance),
+                (first, next) -> first == next ? first : Mode.REJECT);
+        }
+        return modes;
     }
 
     private boolean filterIgnored(String serviceId) {
         return !PatternMatchUtils.simpleMatch(ignoredServices, serviceId.toLowerCase());
+    }
+
+    /**
+     * Rate limiter filter arguments resolved for a whole service.
+     *
+     * @param serviceId      ID of the service the arguments belong to
+     * @param capacity       overridden capacity, {@code null} or blank to use the gateway default
+     * @param tokens         overridden refill token count, {@code null} or blank to use the gateway default
+     * @param refillDuration overridden refill interval in minutes, {@code null} or blank to use the gateway default
+     */
+    record RateLimiterSettings(String serviceId, String capacity, String tokens, String refillDuration) {
+
+        private static RateLimiterSettings fromMetadata(String serviceId, Map<String, String> metadata) {
+            Map<String, String> values = (metadata == null) ? Collections.emptyMap() : metadata;
+            return new RateLimiterSettings(
+                serviceId,
+                values.get(RATE_LIMITER_CAPACITY),
+                values.get(RATE_LIMITER_TOKENS),
+                values.get(RATE_LIMITER_REFILL_DURATION)
+            );
+        }
+
     }
 
 }

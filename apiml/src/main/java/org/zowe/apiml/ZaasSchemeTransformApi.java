@@ -10,11 +10,7 @@
 
 package org.zowe.apiml;
 
-import jakarta.servlet.http.Cookie;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpUpgradeHandler;
 import lombok.RequiredArgsConstructor;
-import lombok.experimental.Delegate;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
@@ -26,6 +22,8 @@ import org.springframework.web.server.ServerWebExchange;
 import org.zowe.apiml.constants.ApimlConstants;
 import org.zowe.apiml.gateway.filters.AbstractAuthSchemeFactory.AuthorizationResponse;
 import org.zowe.apiml.gateway.filters.ErrorHeaders;
+import org.zowe.apiml.gateway.filters.McpAuthFailureFilterFactory;
+import org.zowe.apiml.gateway.filters.McpCredentialFilterFactory;
 import org.zowe.apiml.gateway.filters.RequestCredentials;
 import org.zowe.apiml.gateway.filters.ZaasInternalErrorException;
 import org.zowe.apiml.gateway.filters.ZaasSchemeTransform;
@@ -34,27 +32,21 @@ import org.zowe.apiml.passticket.ApplicationNameNotProvidedException;
 import org.zowe.apiml.passticket.IRRPassTicketGenerationException;
 import org.zowe.apiml.passticket.PassTicketService;
 import org.zowe.apiml.product.opentelemetry.OtelRequestContext;
+import org.zowe.apiml.security.common.token.NoMainframeIdentityException;
 import org.zowe.apiml.ticket.TicketResponse;
 import org.zowe.apiml.zaas.ZaasTokenResponse;
 import org.zowe.apiml.zaas.security.service.TokenCreationService;
 import org.zowe.apiml.zaas.security.service.schema.source.AuthSource;
 import org.zowe.apiml.zaas.security.service.schema.source.AuthSourceService;
 import org.zowe.apiml.zaas.security.service.schema.source.OIDCAuthSource;
+import org.zowe.apiml.zaas.security.service.schema.source.OidcAgentIdentity;
 import org.zowe.apiml.zaas.security.service.schema.source.PATAuthSource;
 import org.zowe.apiml.zaas.security.service.zosmf.ZosmfService;
 import reactor.core.publisher.Mono;
 
-import java.io.ByteArrayInputStream;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
-import java.util.Arrays;
-import java.util.Base64;
-import java.util.Collections;
-import java.util.Enumeration;
 import java.util.Optional;
 
 import static org.zowe.apiml.security.SecurityUtils.COOKIE_AUTH_NAME;
-import static org.zowe.apiml.security.common.filter.CategorizeCertsFilter.ATTR_NAME_CLIENT_AUTH_X509_CERTIFICATE;
 
 /**
  * {@code ZaasSchemeTransformApi} is the internal implementation of {@link ZaasSchemeTransform}
@@ -93,9 +85,17 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
     private final ZosmfService zosmfService;
     private final TokenCreationService tokenCreationService;
     private final MessageService messageService;
+    private final OidcAgentIdentity oidcAgentIdentity;
 
     @Value("${apiml.service.apimlId:apiml}")
     private String currentApimlId;
+
+    private void recordMappingFailure(ServerWebExchange exchange, Exception failure) {
+        if (failure instanceof NoMainframeIdentityException missing && missing.isValidToken()
+            && exchange.getAttribute(McpCredentialFilterFactory.RESOURCE_ATTRIBUTE) != null) {
+            exchange.getAttributes().put(McpAuthFailureFilterFactory.MISSING_MAPPING, true);
+        }
+    }
 
     private ErrorHeaders createErrorMessage(String errorMessage) {
         return new ErrorHeaders(errorMessage);
@@ -144,7 +144,7 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
             if (authSource.isEmpty()) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
-            updateServiceId(authSource, request);
+            updateAuthSource(authSource, request, exchange);
             if (!authSourceService.isValid(authSource.get())) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
@@ -161,6 +161,7 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
                     .map(OIDCAuthSource::getDistributedId)
                     .orElse(null))
                 .authSourceType(authSource.map(AuthSource::getType).map(Enum::name).orElse(null))
+                .agentId(oidcAgentIdentity.from(authSource.orElse(null)).orElse(null))
                 .build();
 
             return Mono.just(new AuthorizationResponse<>(EMPTY_HEADERS, response));
@@ -168,13 +169,18 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
             log.debug("Cannot generate ticket", e);
             return Mono.error(new ZaasInternalErrorException(currentApimlId, e.getMessage()));
         } catch (Exception e) {
+            recordMappingFailure(exchange, e);
             log.debug("Token has expired", e);
             otelRequestContext.authErrorType(e.getClass().getName());
             return createInvalidAuthenticationErrorMessage();
         }
     }
 
-    private void updateServiceId(Optional<AuthSource> authSource, RequestCredentialsHttpServletRequestAdapter request) {
+    private void updateAuthSource(Optional<AuthSource> authSource, RequestCredentialsHttpServletRequestAdapter request,
+                                  ServerWebExchange exchange) {
+        if (authSource.orElse(null) instanceof OIDCAuthSource oidc) {
+            oidc.setMcpResource(exchange.getAttribute(McpCredentialFilterFactory.RESOURCE_ATTRIBUTE));
+        }
         authSource
             .filter(PATAuthSource.class::isInstance)
             .map(PATAuthSource.class::cast)
@@ -196,7 +202,7 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
             if (authSource.isEmpty()) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
-            updateServiceId(authSource, request);
+            updateAuthSource(authSource, request, exchange);
             if (!authSourceService.isValid(authSource.get())) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
@@ -213,9 +219,11 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
                     .orElse(null)
                 )
                 .authSourceType(authSource.map(AuthSource::getType).map(Enum::name).orElse(null))
+                .agentId(oidcAgentIdentity.from(authSource.orElse(null)).orElse(null))
                 .build();
             return Mono.just(new AuthorizationResponse<>(EMPTY_HEADERS, response));
         } catch (Exception e) {
+            recordMappingFailure(exchange, e);
             log.debug("Cannot generate SAF IDT", e);
             otelRequestContext.authErrorType(e.getClass().getName());
             return createAuthorizationResponse(createErrorMessage(e.getMessage()), null);
@@ -231,7 +239,7 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
             if (authSource.isEmpty()) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
-            updateServiceId(authSource, request);
+            updateAuthSource(authSource, request, exchange);
             if (!authSourceService.isValid(authSource.get())) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
@@ -245,9 +253,11 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
                 .map(OIDCAuthSource::getDistributedId)
                 .ifPresent(response::setDistributedIds);
             authSource.map(AuthSource::getType).map(Enum::name).ifPresent(response::setAuthSourceType);
+            response.setAgentId(oidcAgentIdentity.from(authSource.orElse(null)).orElse(null));
 
             return Mono.just(new AuthorizationResponse<>(EMPTY_HEADERS, response));
         } catch (Exception e) {
+            recordMappingFailure(exchange, e);
             log.debug("Cannot obtain z/OSMF token", e);
             otelRequestContext.authErrorType(e.getClass().getName());
             return createAuthorizationResponse(createErrorMessage(e.getMessage()), null);
@@ -263,7 +273,7 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
             if (authSource.isEmpty()) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
-            updateServiceId(authSource, request);
+            updateAuthSource(authSource, request, exchange);
             if (!authSourceService.isValid(authSource.get())) {
                 return handleMissingOrInvalidAuth(otelRequestContext);
             }
@@ -278,92 +288,15 @@ public class ZaasSchemeTransformApi implements ZaasSchemeTransform {
                     .orElse(null)
                 )
                 .authSourceType(authSource.map(AuthSource::getType).map(Enum::name).orElse(null))
+                .agentId(oidcAgentIdentity.from(authSource.orElse(null)).orElse(null))
                 .build();
             return Mono.just(new AuthorizationResponse<>(EMPTY_HEADERS, response));
         } catch (Exception e) {
+            recordMappingFailure(exchange, e);
             log.debug("Cannot obtain Zowe JWT token", e);
             otelRequestContext.authErrorType(e.getClass().getName());
             return createInvalidAuthenticationErrorMessage();
         }
-    }
-
-    @RequiredArgsConstructor
-    private static class RequestCredentialsHttpServletRequestAdapter implements HttpServletRequest {
-
-        private final RequestCredentials requestCredentials;
-
-        @Delegate(excludes = Exclude.class)
-        private HttpServletRequest request;
-
-        public String getServiceId() {
-            return requestCredentials.getServiceId();
-        }
-
-        @Override
-        public Cookie[] getCookies() {
-            return Optional.ofNullable(requestCredentials.getCookies())
-                .orElse(Collections.emptyMap())
-                .entrySet().stream()
-                .map(entry -> {
-                    var cookie = new Cookie(entry.getKey(), entry.getValue());
-                    cookie.setSecure(true);
-                    cookie.setHttpOnly(true);
-                    return cookie;
-                })
-                .toArray(Cookie[]::new);
-        }
-
-        @Override
-        public String getHeader(String name) {
-            return Optional.ofNullable(requestCredentials.getHeaders())
-                .map(h -> h.get(StringUtils.lowerCase(name)))
-                .map(a -> a.length > 0 ? a[0] : null)
-                .orElse(null);
-        }
-
-        @Override
-        public Enumeration<String> getHeaders(String name) {
-            return Collections.enumeration(
-                Optional.ofNullable(requestCredentials.getHeaders())
-                    .map(h -> h.get(name))
-                    .map(Arrays::asList)
-                    .orElse(Collections.emptyList())
-            );
-        }
-
-        @Override
-        public Object getAttribute(String name) {
-            if (ATTR_NAME_CLIENT_AUTH_X509_CERTIFICATE.equals(name)) {
-                try {
-                    var certBase64 = requestCredentials.getX509Certificate();
-                    if (StringUtils.isBlank(certBase64)) return null;
-
-                    byte[] certBytes = Base64.getDecoder().decode(certBase64);
-                    CertificateFactory cf = CertificateFactory.getInstance("X.509");
-                    X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(certBytes));
-                    return new X509Certificate[]{cert};
-                } catch (Exception e) {
-                    log.debug("Invalid certificate format in RequestCredentials", e);
-                    return null;
-                }
-            }
-            return null;
-        }
-
-        @Override
-        public String getRequestURI() {
-            return requestCredentials.getRequestURI();
-        }
-
-        @Override
-        public <T extends HttpUpgradeHandler> T upgrade(Class<T> handlerClass) {
-            throw new UnsupportedOperationException();
-        }
-
-        interface Exclude {
-            Enumeration<String> getHeaders(String name);
-        }
-
     }
 
 }

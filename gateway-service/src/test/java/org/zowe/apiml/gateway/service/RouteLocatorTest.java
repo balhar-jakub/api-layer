@@ -21,8 +21,12 @@ import org.springframework.cloud.gateway.route.RouteDefinition;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.zowe.apiml.auth.Authentication;
 import org.zowe.apiml.auth.AuthenticationScheme;
+import org.zowe.apiml.gateway.mcp.McpAuthenticationPolicy;
 import org.zowe.apiml.gateway.service.routing.RouteDefinitionProducer;
 import org.zowe.apiml.gateway.service.scheme.SchemeHandler;
+import org.zowe.apiml.mcp.McpFeatureProperties;
+import org.zowe.apiml.mcp.McpServiceMetadata;
+import org.zowe.apiml.message.yaml.YamlMessageService;
 import org.zowe.apiml.product.routing.RoutedService;
 import reactor.core.publisher.Flux;
 
@@ -48,18 +52,25 @@ class RouteLocatorTest {
         createRouteDefinitionProducer(10, "id10")
     };
 
+    private static final McpAuthenticationPolicy MCP_AUTHENTICATION_POLICY =
+        new McpAuthenticationPolicy(new YamlMessageService("/gateway-log-messages.yml"), new McpFeatureProperties(true));
+
+    private McpAuthenticationPolicy mcpAuthenticationPolicy;
+
     private ReactiveDiscoveryClient discoveryClient = mock(ReactiveDiscoveryClient.class);
 
     private RouteLocator routeLocator;
 
     @BeforeEach
     void init() {
+        mcpAuthenticationPolicy = new McpAuthenticationPolicy(new YamlMessageService("/gateway-log-messages.yml"), new McpFeatureProperties(true));
         routeLocator = spy(new RouteLocator(
             discoveryClient,
             Arrays.asList(COMMON_FILTERS),
             Arrays.asList(COMMON_FILTERS),
             Arrays.asList(PRODUCERS),
-            Arrays.asList(SCHEME_HANDLER_FILTERS)
+            Arrays.asList(SCHEME_HANDLER_FILTERS),
+            mcpAuthenticationPolicy
         ));
         routeLocator.otelDisabled = true;
         routeLocator.servicesToLimitRequestRateProperty = Collections.emptyList();
@@ -220,11 +231,228 @@ class RouteLocatorTest {
             }
         }
 
+        @Test
+        void givenInstancesOfOneServiceWithDifferentRateLimitSettings_whenRouteDefinitionsAreGenerated_thenAllRoutesShareTheResolvedSettings() {
+            ServiceInstance firstInstance = createRateLimitedInstance("service1", "service1:instance:1", "50", "50", "2", "/", "/a/b");
+            ServiceInstance secondInstance = createRateLimitedInstance("service1", "service1:instance:2", "10", "10", "1", "/", "/a/b");
+
+            doReturn(Flux.just(Arrays.asList(firstInstance, secondInstance))).when(routeLocator).getServiceInstances();
+            List<Map<String, String>> forwardArguments = rateLimiterArguments(routeLocator.getRouteDefinitions().toStream().toList());
+            doReturn(Flux.just(Arrays.asList(secondInstance, firstInstance))).when(routeLocator).getServiceInstances();
+            List<Map<String, String>> reversedArguments = rateLimiterArguments(routeLocator.getRouteDefinitions().toStream().toList());
+
+            Map<String, String> expected = Map.of(
+                "serviceId", "service1",
+                "capacity", "50",
+                "tokens", "50",
+                "refillDuration", "2"
+            );
+            assertEquals(12, forwardArguments.size());
+            forwardArguments.forEach(arguments -> assertEquals(expected, arguments));
+            assertEquals(forwardArguments, reversedArguments, "The instance order must not change the resolved settings");
+        }
+
+        @Test
+        void givenMcpEnabledInstance_whenGetRouteDefinitions_thenAddMcpFiltersAroundAuthScheme() {
+            ServiceInstance instance = createMcpServiceInstance("service1", AuthenticationScheme.ZOWE_JWT.getScheme());
+            doReturn(Flux.just(List.of(instance))).when(routeLocator).getServiceInstances();
+
+            List<RouteDefinition> routes = routeLocator.getRouteDefinitions().toStream().toList();
+
+            assertEquals(3, routes.size());
+            for (RouteDefinition route : routes) {
+                List<String> names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                assertTrue(names.contains("McpCredentialFilterFactory"), names.toString());
+                assertEquals(0, names.indexOf("McpCredentialFilterFactory"),
+                    "The credential guard must run before route filters rewriting the request path: " + names);
+                assertTrue(names.contains("McpAuthFailureFilterFactory"), names.toString());
+                assertTrue(names.indexOf("McpCredentialFilterFactory") < names.indexOf("McpAuthFailureFilterFactory"));
+                assertEquals(names.size() - 1, names.indexOf("McpAuthFailureFilterFactory"),
+                    "The failure filter must be the last route filter: " + names);
+            }
+        }
+
+        @Test
+        void givenNonMcpInstance_whenGetRouteDefinitions_thenDoNotAddMcpFilters() {
+            doReturn(Flux.just(List.of(createServiceInstance("service1", "/"))))
+                .when(routeLocator).getServiceInstances();
+
+            List<RouteDefinition> routes = routeLocator.getRouteDefinitions().toStream().toList();
+
+            assertEquals(3, routes.size());
+            routes.forEach(route -> {
+                List<String> names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                assertFalse(names.contains("McpCredentialFilterFactory"), names.toString());
+                assertFalse(names.contains("McpAuthFailureFilterFactory"), names.toString());
+                assertFalse(names.contains("McpAgentIdentityFilterFactory"), names.toString());
+            });
+        }
+
+        @Test
+        void givenMcpEnabledInstance_whenGetRouteDefinitions_thenForwardAgentIdentityAfterAuthScheme() {
+            ServiceInstance instance = createMcpServiceInstance("service1", AuthenticationScheme.ZOWE_JWT.getScheme());
+            doReturn(Flux.just(List.of(instance))).when(routeLocator).getServiceInstances();
+
+            List<RouteDefinition> routes = routeLocator.getRouteDefinitions().toStream().toList();
+
+            assertEquals(3, routes.size());
+            for (RouteDefinition route : routes) {
+                List<String> names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                int identity = names.indexOf("McpAgentIdentityFilterFactory");
+                int failure = names.indexOf("McpAuthFailureFilterFactory");
+                assertEquals(failure - 1, identity,
+                    "The agent identity filter must run after the authentication scheme and before the failure filter: " + names);
+            }
+        }
+
+        private ServiceInstance nativeOidcInstance() {
+            ServiceInstance instance = createMcpServiceInstance("service1", "bypass");
+            instance.getMetadata().put(McpServiceMetadata.MCP_AUTHENTICATION, "oidc");
+            return instance;
+        }
+
+        @Test
+        void givenNativeOidc_thenOnlyUseBearerAuthentication() {
+            var first = nativeOidcInstance();
+            first.getMetadata().put(SERVICE_SUPPORTING_CLIENT_CERT_FORWARDING, "true");
+            doReturn(Flux.just(List.of(first, nativeOidcInstance()))).when(routeLocator).getServiceInstances();
+            clearInvocations(SCHEME_HANDLER_FILTERS);
+
+            var routes = routeLocator.getRouteDefinitions().toStream().toList();
+            assertEquals(6, routes.size());
+            for (var route : routes) {
+                var names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                assertEquals("McpOidcFilterFactory", names.get(0));
+                assertFalse(names.contains("ForwardClientCertFilterFactory"));
+                assertFalse(names.contains("McpAgentIdentityFilterFactory"));
+                assertFalse(names.contains("McpAuthFailureFilterFactory"));
+            }
+            verify(SCHEME_HANDLER_FILTERS[0], never()).apply(any(), any(), any());
+        }
+
+        @Test
+        void givenMixedAuthenticationModes_thenRejectAllRoutesRegardlessOfInstanceOrder() {
+            var nativeInstance = nativeOidcInstance();
+            for (var other : List.of(createServiceInstance("service1", "/"),
+                createMcpServiceInstance("service1", "zoweJwt"), createMcpServiceInstance("service1", "bypass"))) {
+                for (var instances : List.of(List.of(nativeInstance, other), List.of(other, nativeInstance))) {
+                    doReturn(Flux.just(instances)).when(routeLocator).getServiceInstances();
+                    var routes = routeLocator.getRouteDefinitions().toStream().toList();
+                    assertEquals(6, routes.size());
+                    routes.forEach(route -> assertEquals("McpUnsupportedSchemeFilterFactory", route.getFilters().get(0).getName()));
+                }
+            }
+        }
+
+        @Test
+        void givenConflictingOrUnknownMcpAuthentication_thenReject() {
+            var conflicting = createMcpServiceInstance("service1", "zoweJwt");
+            conflicting.getMetadata().put(McpServiceMetadata.MCP_AUTHENTICATION, "oidc");
+            var unknown = nativeOidcInstance();
+            unknown.getMetadata().put(McpServiceMetadata.MCP_AUTHENTICATION, "typo");
+            for (var instance : List.of(conflicting, unknown)) {
+                doReturn(Flux.just(List.of(instance))).when(routeLocator).getServiceInstances();
+                var routes = routeLocator.getRouteDefinitions().toStream().toList();
+                assertEquals(3, routes.size());
+                routes.forEach(route -> assertEquals("McpUnsupportedSchemeFilterFactory", route.getFilters().get(0).getName()));
+            }
+        }
+
+        @Test
+        void givenMcpEnabledInstanceWithBypassScheme_whenGetRouteDefinitions_thenRejectEveryRequest() {
+            ServiceInstance instance = createMcpServiceInstance("service1", "bypass");
+            doReturn(Flux.just(List.of(instance))).when(routeLocator).getServiceInstances();
+            clearInvocations(SCHEME_HANDLER_FILTERS);
+
+            List<RouteDefinition> routes = routeLocator.getRouteDefinitions().toStream().toList();
+
+            assertEquals(3, routes.size());
+            routes.forEach(route -> {
+                List<String> names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                assertEquals("McpUnsupportedSchemeFilterFactory", names.get(0),
+                    "The bypass route must be rejected before any filter inspects credentials: " + names);
+                assertEquals(1, names.stream().filter("McpUnsupportedSchemeFilterFactory"::equals).count(), names.toString());
+                assertFalse(names.contains("McpCredentialFilterFactory"), names.toString());
+                assertFalse(names.contains("McpAuthFailureFilterFactory"), names.toString());
+            });
+            verify(SCHEME_HANDLER_FILTERS[0], never()).apply(any(), any(), any());
+        }
+
+        @Test
+        void givenMcpEnabledInstanceWithoutScheme_whenGetRouteDefinitions_thenRejectEveryRequest() {
+            ServiceInstance instance = createMcpServiceInstance("service1", null);
+            doReturn(Flux.just(List.of(instance))).when(routeLocator).getServiceInstances();
+
+            List<RouteDefinition> routes = routeLocator.getRouteDefinitions().toStream().toList();
+
+            assertEquals(3, routes.size());
+            routes.forEach(route -> {
+                List<String> names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                assertEquals("McpUnsupportedSchemeFilterFactory", names.get(0),
+                    "A service without an authentication scheme must be rejected: " + names);
+                assertFalse(names.contains("McpCredentialFilterFactory"), names.toString());
+            });
+        }
+
+        @Test
+        void givenNonMcpInstanceWithBypassScheme_whenGetRouteDefinitions_thenKeepBypassUnchanged() {
+            ServiceInstance instance = createServiceInstance("service1", "/");
+            instance.getMetadata().put(AUTHENTICATION_SCHEME, AuthenticationScheme.BYPASS.getScheme());
+            doReturn(Flux.just(List.of(instance))).when(routeLocator).getServiceInstances();
+            clearInvocations(SCHEME_HANDLER_FILTERS);
+
+            List<RouteDefinition> routes = routeLocator.getRouteDefinitions().toStream().toList();
+
+            assertEquals(3, routes.size());
+            routes.forEach(route -> {
+                List<String> names = route.getFilters().stream().map(FilterDefinition::getName).toList();
+                assertFalse(names.contains("McpUnsupportedSchemeFilterFactory"), names.toString());
+                assertFalse(names.contains("McpCredentialFilterFactory"), names.toString());
+                assertFalse(names.contains("McpAuthFailureFilterFactory"), names.toString());
+            });
+            verify(SCHEME_HANDLER_FILTERS[0], times(3)).apply(eq(instance), any(), any());
+        }
+
+        private ServiceInstance createMcpServiceInstance(String serviceId, String scheme) {
+            ServiceInstance instance = createServiceInstance(serviceId, "/");
+            instance.getMetadata().put(McpServiceMetadata.MCP_ENABLED, "true");
+            if (scheme != null) {
+                instance.getMetadata().put(AUTHENTICATION_SCHEME, scheme);
+            }
+            return instance;
+        }
+
+        private ServiceInstance createRateLimitedInstance(
+            String serviceId,
+            String instanceId,
+            String capacity,
+            String tokens,
+            String refillDuration,
+            String... routes
+        ) {
+            ServiceInstance serviceInstance = createServiceInstance(serviceId, routes);
+            doReturn(instanceId).when(serviceInstance).getInstanceId();
+            Map<String, String> metadata = serviceInstance.getMetadata();
+            metadata.put(APPLY_RATE_LIMITER_FILTER, "true");
+            metadata.put(RATE_LIMITER_CAPACITY, capacity);
+            metadata.put(RATE_LIMITER_TOKENS, tokens);
+            metadata.put(RATE_LIMITER_REFILL_DURATION, refillDuration);
+            return serviceInstance;
+        }
+
+        private List<Map<String, String>> rateLimiterArguments(List<RouteDefinition> routeDefinitions) {
+            return routeDefinitions.stream()
+                .flatMap(routeDefinition -> routeDefinition.getFilters().stream())
+                .filter(filter -> "InMemoryRateLimiterFilterFactory".equals(filter.getName()))
+                .map(FilterDefinition::getArgs)
+                .toList();
+        }
+
         @Nested
         class PostRoutingFilterDefinition {
 
             private static final List<FilterDefinition> COMMON_FILTERS = Collections.singletonList(mock(FilterDefinition.class));
-            private static final RouteLocator routeLocator = new RouteLocator(null, COMMON_FILTERS, COMMON_FILTERS, Collections.emptyList(), Collections.emptyList());
+            private static final RouteLocator routeLocator = new RouteLocator(null, COMMON_FILTERS, COMMON_FILTERS, Collections.emptyList(), Collections.emptyList(), MCP_AUTHENTICATION_POLICY);
             private final RoutedService routedService = new RoutedService("test", "api/v1", "/service1");
 
             @BeforeAll
@@ -369,12 +597,112 @@ class RouteLocatorTest {
                 }
 
                 @Test
+                void givenServiceWithRateLimiterOverrides_whenGetPostRoutingFilters_thenServiceIdAndOverridesArePassed() {
+                    ServiceInstance serviceInstance = createServiceInstance(null, null, Boolean.TRUE);
+                    Map<String, String> metadata = serviceInstance.getMetadata();
+                    metadata.put("apiml.gateway.rateLimiterCapacity", "50");
+                    metadata.put("apiml.gateway.rateLimiterTokens", "50");
+                    metadata.put("apiml.gateway.rateLimiterRefillDuration", "2");
+
+                    Map<String, String> args = routeLocator.getPostRoutingFilters(serviceInstance, routedService).get(1).getArgs();
+
+                    assertEquals("dummy", args.get("serviceId"));
+                    assertEquals("50", args.get("capacity"));
+                    assertEquals("50", args.get("tokens"));
+                    assertEquals("2", args.get("refillDuration"));
+                }
+
+                @Test
+                void givenServiceWithPartialRateLimiterOverrides_whenGetPostRoutingFilters_thenOnlyProvidedOverridesArePassed() {
+                    ServiceInstance serviceInstance = createServiceInstance(null, null, Boolean.TRUE);
+                    serviceInstance.getMetadata().put("apiml.gateway.rateLimiterCapacity", "10");
+
+                    Map<String, String> args = routeLocator.getPostRoutingFilters(serviceInstance, routedService).get(1).getArgs();
+
+                    assertEquals("dummy", args.get("serviceId"));
+                    assertEquals("10", args.get("capacity"));
+                    assertFalse(args.containsKey("tokens"));
+                    assertFalse(args.containsKey("refillDuration"));
+                }
+
+                @Test
+                void givenServiceEnabledByServiceList_whenGetPostRoutingFilters_thenOnlyServiceIdIsPassed() {
+                    RouteLocator locator = new RouteLocator(null, COMMON_FILTERS, COMMON_FILTERS, Collections.emptyList(), Collections.emptyList(), MCP_AUTHENTICATION_POLICY);
+                    locator.otelDisabled = true;
+                    locator.servicesToLimitRequestRateProperty = Collections.singletonList("dummy");
+                    locator.servicesToDisableRetryProperty = Collections.emptyList();
+                    locator.afterPropertiesSet();
+                    ServiceInstance serviceInstance = createServiceInstance(null, null, null);
+
+                    FilterDefinition filterDefinition = locator.getPostRoutingFilters(serviceInstance, routedService).get(1);
+
+                    assertEquals("InMemoryRateLimiterFilterFactory", filterDefinition.getName());
+                    assertEquals(Collections.singletonMap("serviceId", "dummy"), filterDefinition.getArgs());
+                }
+
+                @Test
                 void givenServiceWithoutAllowingRateLimiter_whenGetPostRoutingFilters_thenDoNotAddInMemoryRateLimiterFilterFactory() {
                     ServiceInstance serviceInstance = createServiceInstance(null, null, null);
                     List<FilterDefinition> filterDefinitions = routeLocator.getPostRoutingFilters(serviceInstance, routedService);
                     assertTrue(filterDefinitions.containsAll(COMMON_FILTERS), "Not all common filters are defined");
                     assertEquals(2, filterDefinitions.size());
                     assertTrue(filterDefinitions.stream().noneMatch(filter -> "InMemoryRateLimiterFilterFactory".equals(filter.getName())));
+                }
+
+                @Test
+                void givenInstancesWithDifferentSettings_whenSettingsAreResolvedInAnyOrder_thenTheRepresentativeSettingsAreUsed() {
+                    ServiceInstance first = createServiceInstanceWithSettings("dummy:instance:1", "50", "50", "2");
+                    ServiceInstance second = createServiceInstanceWithSettings("dummy:instance:2", "10", "10", "1");
+
+                    RouteLocator.RateLimiterSettings forward = routeLocator.resolveRateLimiterSettings("dummy", List.of(first, second)).orElseThrow();
+                    RouteLocator.RateLimiterSettings reversed = routeLocator.resolveRateLimiterSettings("dummy", List.of(second, first)).orElseThrow();
+
+                    assertEquals(forward, reversed);
+                    assertEquals(new RouteLocator.RateLimiterSettings("dummy", "50", "50", "2"), forward);
+                }
+
+                @Test
+                void givenOneInstanceEnablingRateLimiter_whenSettingsAreResolved_thenTheWholeServiceIsLimited() {
+                    ServiceInstance plain = createServiceInstance(null, null, null);
+                    ServiceInstance enabled = createServiceInstanceWithSettings("dummy:instance:2", "10", null, null);
+
+                    RouteLocator.RateLimiterSettings settings = routeLocator.resolveRateLimiterSettings("dummy", List.of(plain, enabled)).orElseThrow();
+
+                    assertEquals(new RouteLocator.RateLimiterSettings("dummy", "10", null, null), settings);
+                }
+
+                @Test
+                void givenServiceEnabledByServiceList_whenAnInstanceCarriesOverridesWithoutTheFlag_thenTheOverridesAreIgnored() {
+                    RouteLocator locator = new RouteLocator(null, COMMON_FILTERS, COMMON_FILTERS, Collections.emptyList(), Collections.emptyList(), MCP_AUTHENTICATION_POLICY);
+                    locator.otelDisabled = true;
+                    locator.servicesToLimitRequestRateProperty = Collections.singletonList("dummy");
+                    locator.servicesToDisableRetryProperty = Collections.emptyList();
+                    locator.afterPropertiesSet();
+                    ServiceInstance instance = createServiceInstance(null, null, null);
+                    instance.getMetadata().put(RATE_LIMITER_CAPACITY, "10");
+
+                    RouteLocator.RateLimiterSettings settings = locator.resolveRateLimiterSettings("dummy", List.of(instance)).orElseThrow();
+
+                    assertEquals(new RouteLocator.RateLimiterSettings("dummy", null, null, null), settings);
+                }
+
+                private ServiceInstance createServiceInstanceWithSettings(
+                    String instanceId,
+                    String capacity,
+                    String tokens,
+                    String refillDuration
+                ) {
+                    ServiceInstance serviceInstance = createServiceInstance(null, null, Boolean.TRUE);
+                    doReturn(instanceId).when(serviceInstance).getInstanceId();
+                    Map<String, String> metadata = serviceInstance.getMetadata();
+                    metadata.put(RATE_LIMITER_CAPACITY, capacity);
+                    if (tokens != null) {
+                        metadata.put(RATE_LIMITER_TOKENS, tokens);
+                    }
+                    if (refillDuration != null) {
+                        metadata.put(RATE_LIMITER_REFILL_DURATION, refillDuration);
+                    }
+                    return serviceInstance;
                 }
 
             }
