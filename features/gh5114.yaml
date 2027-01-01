@@ -1,0 +1,37 @@
+issue: 5114
+short: X-RateLimit-Remaining v odpovědích
+lane: kontrakt
+lane_confirmed:
+  at: '2027-01-01'
+  via: pilot
+today:
+  waiting: 3
+  total: 5
+green:
+  kind: branch
+  result: 5/5
+decisions:
+- id: Q1
+  text: Přepsat hodnotu, kterou hlavičku nastavila už služba, nebo ji zachovat
+  status: open
+  owner: null
+- id: Q2
+  text: Access-Control-Expose-Headers pro klienty v prohlížeči
+  status: open
+  owner: null
+- id: Q3
+  text: Obchvat bez cesty požadavku není zvenku dosažitelný; nechat na unit testu
+  status: open
+  owner: null
+- id: Q4
+  text: Hodnota 0 při odmítnutí jako výslovný invariant limiteru
+  status: open
+  owner: null
+findings: []
+attempts: []
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

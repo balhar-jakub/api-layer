@@ -1,0 +1,156 @@
+repo: zowe/api-layer
+fork: balhar-jakub/api-layer
+base: v3.x.x
+package_marker: <!-- refinement:package -->
+round_hours: 48
+actors:
+  ty: Ty
+  agent: Agent
+  tym: Tým
+stages:
+- id: trideni
+  label: Třídění
+- id: sonda
+  label: Sonda
+- id: kolo
+  label: Asynchronní kolo
+- id: schuzka
+  label: Schůzka
+- id: zmrazeno
+  label: Kontrakt zmrazen
+- id: implementace
+  label: Implementace
+- id: akceptace
+  label: Akceptace
+- id: hotovo
+  label: Hotovo
+lanes:
+  kontrakt:
+    label: Kontraktní
+    hint: 'Chování viditelné zvenku. Celý průběh: sonda, kolo, zmrazení, implementace, akceptace.'
+  rychla:
+    label: Rychlá
+    hint: Oprava na pár řádků, chování je nesporné. Testy a oprava v jednom PR.
+  inzenyrska:
+    label: Inženýrská
+    hint: Bez vnějšího signálu. PM dodá story, testy píše inženýr. Konzultuj s architektem.
+  velke:
+    label: Příliš velké
+    hint: Více nezávislých implementací. Rozdělit na menší issue.
+gates:
+- id: lane
+  stage: trideni
+  label: Dráha potvrzena
+  action: Potvrdit dráhu
+  who: ty
+  lanes:
+  - kontrakt
+  - rychla
+  - inzenyrska
+  - velke
+- id: split
+  stage: trideni
+  label: Rozděleno na menší issue
+  action: Navrhnout rozdělení
+  who: agent
+  lanes:
+  - velke
+- id: story
+  stage: sonda
+  label: Story s pozorovatelným výsledkem předána
+  action: Předat story inženýrovi
+  who: ty
+  lanes:
+  - inzenyrska
+- id: tests
+  stage: sonda
+  label: Větev -tests existuje
+  action: Napsat kontraktní testy
+  who: agent
+  lanes:
+  - kontrakt
+  - rychla
+- id: today
+  stage: sonda
+  label: Běh proti dnešnímu buildu
+  action: Pustit testy proti dnešnímu buildu
+  who: agent
+  lanes:
+  - kontrakt
+  - rychla
+- id: green
+  stage: sonda
+  label: Zelená s prototypem, diff je vidět
+  action: Doložit zelenou prototypem ve větvi
+  who: agent
+  lanes:
+  - kontrakt
+  - rychla
+- id: package
+  stage: sonda
+  label: Balíček zveřejněn v issue
+  action: Zveřejnit balíček v issue
+  who: agent
+  lanes:
+  - kontrakt
+- id: round
+  stage: kolo
+  label: Asynchronní kolo uzavřeno (48 h)
+  action: Projít asynchronní kolo
+  who: tym
+  lanes:
+  - kontrakt
+- id: decisions
+  stage: schuzka
+  label: Všechna rozhodnutí uzavřena
+  action: Uzavřít otevřená rozhodnutí
+  who: ty
+  lanes:
+  - kontrakt
+- id: frozen
+  stage: zmrazeno
+  label: Kontrakt zmrazen (sha)
+  action: Zmrazit kontrakt
+  who: agent
+  lanes:
+  - kontrakt
+- id: impl_pr
+  stage: implementace
+  label: Implementační PR otevřen
+  action: Otevřít implementační PR
+  who: tym
+  lanes:
+  - kontrakt
+  - rychla
+  - inzenyrska
+- id: unchanged
+  stage: akceptace
+  label: Kontrakt se od zmrazení nezměnil
+  action: Vrátit změny kontraktu k PM
+  who: tym
+  lanes:
+  - kontrakt
+- id: ci
+  stage: akceptace
+  label: Kontrakt zelený v CI
+  action: Dostat kontrakt do zelena v CI
+  who: tym
+  lanes:
+  - kontrakt
+  - rychla
+- id: manual
+  stage: akceptace
+  label: Netestovatelná AC ověřena
+  action: Ověřit netestovatelná AC
+  who: ty
+  lanes:
+  - kontrakt
+- id: merged
+  stage: hotovo
+  label: Zmergováno
+  action: Zmergovat
+  who: tym
+  lanes:
+  - kontrakt
+  - rychla
+  - inzenyrska

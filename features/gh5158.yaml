@@ -1,0 +1,33 @@
+issue: 5158
+short: Token uživatele pro swaggerUrl v Katalogu
+lane: kontrakt
+lane_confirmed: null
+today:
+  waiting: 2
+  total: 6
+green:
+  kind: local
+  result: 6/6
+decisions:
+- id: Q1
+  text: 'Forma tokenu: cookie, nebo Authorization: Bearer'
+  status: open
+  owner: null
+- id: Q2
+  text: S allowAnyApiDocUrl token neposílat (testy netvrdí; chce vlastní prostředí)
+  status: open
+  owner: null
+- id: Q3
+  text: Token se nesmí logovat (testy netvrdí; chce zachytávání logu)
+  status: open
+  owner: null
+findings:
+- Basic volající vypadá jako tokenový; první prototyp poslal token i jemu
+- AC „jen přes https“ neplatí pod AT-TLS
+attempts: []
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

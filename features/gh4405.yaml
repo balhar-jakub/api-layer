@@ -1,0 +1,40 @@
+issue: 4405
+short: Skupiny instancí v routingu
+lane: kontrakt
+lane_confirmed:
+  at: '2027-01-01'
+  via: pilot
+today:
+  waiting: 5
+  total: 8
+green:
+  kind: branch
+  result: 8/8
+decisions:
+- id: Q1
+  text: Neznámá skupina vrací 503, nebo 404
+  status: open
+  owner: null
+- id: Q2
+  text: Znamená skupina automaticky sticky session
+  status: open
+  owner: null
+- id: Q3
+  text: Přeposílat parametr apiml-group službě, nebo ho odstranit
+  status: open
+  owner: null
+- id: Q4
+  text: Query parametr, nebo hlavička (X-InstanceId je hlavička)
+  status: open
+  owner: null
+findings:
+- 'Uvnitř skupiny nevzniká sticky záznam; referenční PR #4682 vznikl před #5132'
+- Prototyp rozbíjí 8 z 31 stávajících unit testů (stubování starých signatur cache)
+attempts:
+- 4682
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

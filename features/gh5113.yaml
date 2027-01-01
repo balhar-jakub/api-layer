@@ -1,0 +1,44 @@
+issue: 5113
+short: Úklid nečinných rate-limit bucketů
+lane: inzenyrska
+lane_confirmed: null
+today:
+  waiting: 12
+  total: 13
+green:
+  kind: local
+  result: 46/46
+decisions:
+- id: Q1
+  text: '@EnableScheduling je jen na podmíněném GatewayScanJob'
+  status: open
+  owner: null
+- id: Q2
+  text: 'Mechanismus: vlastní průchod, nebo Caffeine Expiry'
+  status: open
+  owner: null
+- id: Q3
+  text: Název a jednotka nastavení (navrženo rateLimiterInactivityInterval v minutách)
+  status: open
+  owner: null
+- id: Q4
+  text: 'Anonymní buckety z #5125: uklízet i agregovaný'
+  status: open
+  owner: null
+- id: Q5
+  text: Eviction nemá signál pozorovatelný přes HTTP
+  status: open
+  owner: null
+- id: Q6
+  text: Testy sahají na členy reflexí, aby se zkompilovaly na v3.x.x
+  status: open
+  owner: null
+findings:
+- Testy předepisují názvy evictIdleBuckets() a inactivityInterval, tedy vnitřní design
+attempts: []
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

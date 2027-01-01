@@ -1,0 +1,25 @@
+issue: 4704
+short: OTel log pro anonymní BYPASS požadavky
+lane: kontrakt
+lane_confirmed: null
+today:
+  waiting: 2
+  total: 4
+green:
+  kind: missing
+  result: null
+decisions:
+- id: Q1
+  text: 'Kdo je anonymous: jen BYPASS, nebo každý neověřený směrovaný požadavek'
+  status: open
+  owner: null
+findings:
+- Název atributu v issue (service.response.status_code) neodpovídá kódu (service.response_code)
+attempts:
+- 4716
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

@@ -1,0 +1,20 @@
+issue: 4400
+short: Infinispan HA bez konfigurace
+lane: kontrakt
+lane_confirmed: null
+today:
+  waiting: 1
+  total: 4
+green:
+  kind: local
+  result: 4/4
+decisions: []
+findings:
+- Tři ze čtyř scénářů už na v3.x.x procházejí; zbývá instance s vypnutou komponentou
+attempts: []
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

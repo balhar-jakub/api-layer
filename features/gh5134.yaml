@@ -1,0 +1,23 @@
+issue: 5134
+short: Zpráva ZWEAG108E při nedostupném z/OSMF
+lane: rychla
+lane_confirmed: null
+today:
+  waiting: 10
+  total: 14
+green:
+  kind: local
+  result: 14/14
+decisions: []
+findings:
+- '„ZAAS běží dál“ neplatí bezpodmínečně: po ZWEAG713E volá System.exit(1)'
+- Katalog zpráv má dvě kopie (main a test)
+- jwtInitializerTimeout na V3 nic nečte; mimo rozsah
+- Nový workflow a Gradle task kvůli změně textu zprávy
+attempts: []
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []

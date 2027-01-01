@@ -1,0 +1,40 @@
+issue: 5136
+short: Pomlčka v názvech Spring profilů
+lane: rychla
+lane_confirmed:
+  at: '2027-01-01'
+  via: pilot
+today:
+  waiting: 28
+  total: 91
+  note: 24 z 79 případů schématu, 4 z 6 v gateway; apiml 6/6 prochází
+green:
+  kind: branch
+  result: 79/79 schéma, 31/31 gateway, 31/31 apiml
+decisions:
+- id: Q1
+  text: 'Vzor: jen pomlčka, nebo pravidlo Springu (začátek a konec písmenem či číslicí)'
+  status: open
+  owner: null
+- id: Q2
+  text: 'Profile group v gateway: rozšířit #5136, nebo nové issue'
+  status: open
+  owner: null
+- id: Q3
+  text: Forward-port změny schématu do v4.x.x
+  status: open
+  owner: null
+- id: Q4
+  text: Ověřit validátor configmgr přes zwe start, než docs-site odstraní poznámku
+  status: open
+  owner: null
+findings:
+- 'Druhý blokátor mimo text issue: gateway zapíná debug přes spring.profiles.active uvnitř dokumentu'
+- Schémat je šest, ne čtyři
+attempts: []
+story_url: null
+split_into: []
+round_closed: false
+frozen_sha: null
+impl_pr: null
+manual_ac: []
