@@ -81,9 +81,10 @@ public class InMemoryRateLimiterFilterFactory extends AbstractGatewayFilterFacto
                 if ((key == null) || key.isEmpty()) {
                     return chain.filter(exchange);
                 }
-                return rateLimiter.isAllowed(serviceId, key).flatMap(response ->
-                    response.isAllowed() ? chain.filter(exchange) : reject(exchange, serviceId, key)
-                );
+                return rateLimiter.isAllowed(serviceId, key).flatMap(response -> {
+                    response.getHeaders().forEach(exchange.getResponse().getHeaders()::set);
+                    return response.isAllowed() ? chain.filter(exchange) : reject(exchange, serviceId, key);
+                });
             });
         };
     }
