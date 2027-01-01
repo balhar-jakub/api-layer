@@ -77,5 +77,7 @@ export default {
       backoffMax: 300000, // OPEN cooldown and CLOSED retry backoff cap here.
     },
   },
-  instance: {},
+  instance: {
+    instanceGroup: null,   // optional group identifier
+  },
 };
