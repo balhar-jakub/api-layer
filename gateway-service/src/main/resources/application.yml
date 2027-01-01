@@ -1,5 +1,6 @@
 # for back-compatibility
 spring.profiles.group.attls: attlsServer,attlsClient
+spring.profiles.group.debug-control: debug
 
 eureka:
     instance:
@@ -249,7 +250,6 @@ management:
 
 ---
 spring.config.activate.on-profile: debug-control
-spring.profiles.active: debug
 
 management:
     endpoint:

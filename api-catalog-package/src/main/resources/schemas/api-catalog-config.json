@@ -294,7 +294,7 @@
                         "active": {
                             "type": "string",
                             "description": "List of the active configuration profiles.",
-                            "pattern": "^[a-zA-Z0-9]+(,[a-zA-Z0-9]+)*$"
+                            "pattern": "^[a-zA-Z0-9-]+(,[a-zA-Z0-9-]+)*$"
                         }
                     }
                 }
